@@ -1,0 +1,387 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { AlertCircle, Info } from "lucide-react";
+import { buildDemoDataset } from "./lib/demoData";
+import { computeCatalogAnalytics } from "./lib/analytics";
+import { exportFullHistoryCsv, exportLeaderboardCsv } from "./lib/csv";
+import {
+  fetchAllCatalogData,
+  getAdminSession,
+  isSupabaseConfigured,
+  signInAdmin,
+  signOutAdmin,
+  toggleTrackActiveInSupabase,
+  upsertTracksInSupabase,
+} from "./lib/supabase";
+import {
+  DailyStreamRecord,
+  DataSourceMode,
+  FetchLogRecord,
+  TrackAnalytics,
+  TrackRecord,
+} from "./types/catalog";
+import { Header } from "./components/Header";
+import { MilestoneCelebrationBanner } from "./components/MilestoneCelebrationBanner";
+import { KpiCards } from "./components/KpiCards";
+import { CatalogGrowthChart } from "./components/CatalogGrowthChart";
+import { MilestoneTracker } from "./components/MilestoneTracker";
+import {
+  ActiveFilter,
+  SortDirection,
+  SortKey,
+  TierFilter,
+  TrackLeaderboard,
+} from "./components/TrackLeaderboard";
+import { TrackDetailModal } from "./components/TrackDetailModal";
+import { TrackManagementModal } from "./components/TrackManagementModal";
+import { SyncLogsModal } from "./components/SyncLogsModal";
+import { SetupGuideModal } from "./components/SetupGuideModal";
+
+const DEMO_STORAGE_KEY = "spotify_tracker_demo_tracks_v1";
+
+function loadDemoWithLocalEdits(): {
+  tracks: TrackRecord[];
+  streams: DailyStreamRecord[];
+  fetchLogs: FetchLogRecord[];
+} {
+  const base = buildDemoDataset();
+  try {
+    const saved = localStorage.getItem(DEMO_STORAGE_KEY);
+    if (!saved) return base;
+    const customTracks = JSON.parse(saved) as TrackRecord[];
+    if (Array.isArray(customTracks) && customTracks.length > 0) {
+      return { ...base, tracks: customTracks };
+    }
+  } catch {
+    // Ignore corrupt localStorage entries
+  }
+  return base;
+}
+
+export function App() {
+  const [dataMode, setDataMode] = useState<DataSourceMode>(
+    isSupabaseConfigured ? "supabase" : "demo"
+  );
+  const [tracks, setTracks] = useState<TrackRecord[]>([]);
+  const [streams, setStreams] = useState<DailyStreamRecord[]>([]);
+  const [fetchLogs, setFetchLogs] = useState<FetchLogRecord[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Admin Supabase auth state
+  const [isAdminSignedIn, setIsAdminSignedIn] = useState(false);
+  const [adminEmail, setAdminEmail] = useState<string | null>(null);
+
+  // Leaderboard filter & sort state
+  const [searchQuery, setSearchQuery] = useState("");
+  const [activeFilter, setActiveFilter] = useState<ActiveFilter>("all");
+  const [tierFilter, setTierFilter] = useState<TierFilter>("all");
+  const [sortKey, setSortKey] = useState<SortKey>("gain24h");
+  const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
+
+  // Modal state
+  const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
+  const [manageOpen, setManageOpen] = useState(false);
+  const [logsOpen, setLogsOpen] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
+
+  const loadData = useCallback(async (mode: DataSourceMode) => {
+    setErrorMsg(null);
+    if (mode === "demo") {
+      const demo = loadDemoWithLocalEdits();
+      setTracks(demo.tracks);
+      setStreams(demo.streams);
+      setFetchLogs(demo.fetchLogs);
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const payload = await fetchAllCatalogData();
+      setTracks(payload.tracks);
+      setStreams(payload.streams);
+      setFetchLogs(payload.fetchLogs);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "Failed to load catalog data from Supabase."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadData(dataMode);
+  }, [dataMode, loadData]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    getAdminSession().then((session) => {
+      setIsAdminSignedIn(Boolean(session));
+      setAdminEmail(session?.user?.email ?? null);
+    });
+  }, []);
+
+  const analytics = useMemo(
+    () => computeCatalogAnalytics(tracks, streams),
+    [tracks, streams]
+  );
+
+  const filteredAndSortedRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+
+    const filtered = analytics.trackAnalytics.filter((item) => {
+      const t = item.track;
+      if (activeFilter === "active" && !t.is_active) return false;
+      if (activeFilter === "inactive" && t.is_active) return false;
+
+      if (tierFilter === "below_1k") {
+        if (!item.belowThreshold && (item.latestStreams ?? 0) >= 1000) return false;
+      } else if (tierFilter !== "all") {
+        const minTier = Number(tierFilter);
+        if ((item.latestStreams ?? 0) < minTier) return false;
+      }
+
+      if (!q) return true;
+      return (
+        t.song_name.toLowerCase().includes(q) ||
+        t.artist.toLowerCase().includes(q) ||
+        (t.album ?? "").toLowerCase().includes(q) ||
+        (t.isrc ?? "").toLowerCase().includes(q) ||
+        t.spotify_track_id.toLowerCase().includes(q)
+      );
+    });
+
+    const getVal = (row: TrackAnalytics): string | number => {
+      switch (sortKey) {
+        case "song_name":
+          return row.track.song_name.toLowerCase();
+        case "artist":
+          return row.track.artist.toLowerCase();
+        case "album_date":
+          return row.track.album_date ?? "";
+        case "latestStreams":
+          return row.latestStreams ?? -1;
+        case "gain24h":
+          return row.gain24h;
+        case "velocity7d":
+          return row.velocity7d;
+        case "velocity30d":
+          return row.velocity30d;
+      }
+    };
+
+    return [...filtered].sort((a, b) => {
+      const av = getVal(a);
+      const bv = getVal(b);
+      let cmp = 0;
+      if (typeof av === "number" && typeof bv === "number") {
+        cmp = av - bv;
+      } else {
+        cmp = String(av).localeCompare(String(bv));
+      }
+      return sortDirection === "asc" ? cmp : -cmp;
+    });
+  }, [analytics.trackAnalytics, searchQuery, activeFilter, tierFilter, sortKey, sortDirection]);
+
+  const handleSortChange = (key: SortKey) => {
+    if (sortKey === key) {
+      setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDirection(key === "song_name" || key === "artist" ? "asc" : "desc");
+    }
+  };
+
+  const selectedTrackItem = useMemo(
+    () =>
+      selectedTrackId
+        ? analytics.trackAnalytics.find(
+            (t) => t.track.spotify_track_id === selectedTrackId
+          ) ?? null
+        : null,
+    [analytics.trackAnalytics, selectedTrackId]
+  );
+
+  const handleAddOrUpsertTracks = async (incoming: TrackRecord[]) => {
+    if (dataMode === "supabase") {
+      await upsertTracksInSupabase(incoming);
+      await loadData("supabase");
+      return;
+    }
+
+    setTracks((prev) => {
+      const byId = new Map(prev.map((t) => [t.spotify_track_id, t]));
+      for (const item of incoming) {
+        const existing = byId.get(item.spotify_track_id);
+        byId.set(item.spotify_track_id, existing ? { ...existing, ...item } : item);
+      }
+      const merged = Array.from(byId.values());
+      localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(merged));
+      return merged;
+    });
+  };
+
+  const handleToggleTrackActive = async (trackId: string, nextActive: boolean) => {
+    if (dataMode === "supabase") {
+      await toggleTrackActiveInSupabase(trackId, nextActive);
+      await loadData("supabase");
+      return;
+    }
+
+    setTracks((prev) => {
+      const updated = prev.map((t) =>
+        t.spotify_track_id === trackId ? { ...t, is_active: nextActive } : t
+      );
+      localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(updated));
+      return updated;
+    });
+  };
+
+  const handleAdminSignIn = async (email: string, password: string) => {
+    const session = await signInAdmin(email, password);
+    setIsAdminSignedIn(true);
+    setAdminEmail(session.user?.email ?? email);
+  };
+
+  const handleAdminSignOut = async () => {
+    await signOutAdmin();
+    setIsAdminSignedIn(false);
+    setAdminEmail(null);
+  };
+
+  const latestLog = fetchLogs.length > 0 ? fetchLogs[0] : null;
+
+  return (
+    <div className="min-h-screen bg-[#07090E] text-slate-100">
+      <Header
+        totalTracks={tracks.length}
+        activeTracks={analytics.summary.activeTracksCount}
+        dataMode={dataMode}
+        supabaseConfigured={isSupabaseConfigured}
+        onToggleDataMode={() =>
+          setDataMode((m) => (m === "supabase" ? "demo" : "supabase"))
+        }
+        latestLog={latestLog}
+        approachingMajorMilestones={analytics.approachingMajorMilestones}
+        onSelectTrack={setSelectedTrackId}
+        loading={loading}
+        onRefresh={() => void loadData(dataMode)}
+        onOpenManageTracks={() => setManageOpen(true)}
+        onOpenSyncLogs={() => setLogsOpen(true)}
+        onOpenSetupGuide={() => setSetupOpen(true)}
+        onExportLeaderboard={() => exportLeaderboardCsv(filteredAndSortedRows)}
+        onExportFullHistory={() => exportFullHistoryCsv(tracks, streams)}
+      />
+
+      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
+        {/* Contextual Info / Error Banner */}
+        {dataMode === "demo" && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-500/25 bg-sky-500/10 px-4 py-2.5 text-xs text-sky-200">
+            <div className="flex items-center gap-2">
+              <Info className="h-4 w-4 shrink-0 text-sky-400" />
+              <span>
+                <strong>Local Preview Mode:</strong> Displaying deterministic 90-day analytics for all{" "}
+                <strong>55 unique tracks</strong> deduplicated from{" "}
+                <code className="text-sky-100">Swami Maun Lahari (1).csv</code>.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSetupOpen(true)}
+              className="rounded-lg bg-sky-500/20 px-2.5 py-1 font-semibold text-sky-100 transition hover:bg-sky-500/30"
+            >
+              Setup Live Supabase →
+            </button>
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-200">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+              <span>{errorMsg}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDataMode("demo")}
+              className="rounded-lg bg-rose-500/20 px-2.5 py-1 font-semibold text-rose-100 hover:bg-rose-500/30"
+            >
+              Switch to Demo Mode
+            </button>
+          </div>
+        )}
+
+        {/* Celebratory Hero Banner for 100K–1M Milestones Crossed Today */}
+        <MilestoneCelebrationBanner
+          crossings={analytics.todayMajorCrossings}
+          onSelectTrack={setSelectedTrackId}
+        />
+
+        {/* Top KPI Cards */}
+        <KpiCards
+          summary={analytics.summary}
+          latestLog={latestLog}
+          onOpenSyncLogs={() => setLogsOpen(true)}
+        />
+
+        {/* Sortable 55-Track Leaderboard (Immediately visible below KPIs) */}
+        <TrackLeaderboard
+          rows={filteredAndSortedRows}
+          totalCatalogCount={tracks.length}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          activeFilter={activeFilter}
+          onActiveFilterChange={setActiveFilter}
+          tierFilter={tierFilter}
+          onTierFilterChange={setTierFilter}
+          sortKey={sortKey}
+          sortDirection={sortDirection}
+          onSortChange={handleSortChange}
+          onSelectTrack={setSelectedTrackId}
+        />
+
+        {/* Catalog Growth Chart (Below Leaderboard) */}
+        <CatalogGrowthChart series={analytics.summary.dailySeries} />
+
+        {/* Milestone Tracker & Alerts (Below Chart) */}
+        <MilestoneTracker
+          recentCrossings={analytics.recentCrossings}
+          approachingMilestones={analytics.approachingMilestones}
+          onSelectTrack={setSelectedTrackId}
+        />
+      </main>
+
+      {/* Modals */}
+      <TrackDetailModal
+        item={selectedTrackItem}
+        onClose={() => setSelectedTrackId(null)}
+        onToggleActive={handleToggleTrackActive}
+      />
+
+      <TrackManagementModal
+        open={manageOpen}
+        onClose={() => setManageOpen(false)}
+        tracks={tracks}
+        dataMode={dataMode}
+        isAdminSignedIn={isAdminSignedIn}
+        adminEmail={adminEmail}
+        onAdminSignIn={handleAdminSignIn}
+        onAdminSignOut={handleAdminSignOut}
+        onAddOrUpsertTracks={handleAddOrUpsertTracks}
+        onToggleTrackActive={handleToggleTrackActive}
+      />
+
+      <SyncLogsModal
+        open={logsOpen}
+        onClose={() => setLogsOpen(false)}
+        logs={fetchLogs}
+      />
+
+      <SetupGuideModal open={setupOpen} onClose={() => setSetupOpen(false)} />
+    </div>
+  );
+}
+
+export default App;

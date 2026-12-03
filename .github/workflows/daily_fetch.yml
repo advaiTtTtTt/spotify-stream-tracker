@@ -1,0 +1,84 @@
+name: Daily Spotify Stream Fetch
+
+on:
+  schedule:
+    # Smart checkpoints: 6:00 AM, 12:00 PM, 3:00 PM, 6:00 PM, and 9:00 PM IST (UTC+05:30)
+    - cron: "30 0,6,9,12,15 * * *"
+  workflow_dispatch:
+    inputs:
+      target_date:
+        description: "Optional override date (YYYY-MM-DD, defaults to today IST)"
+        required: false
+        default: ""
+      dry_run:
+        description: "Run without writing to Supabase"
+        type: boolean
+        required: false
+        default: false
+      force:
+        description: "Bypass smart-retry skip/canary checks and force a full scrape"
+        type: boolean
+        required: false
+        default: false
+      limit:
+        description: "Optional max number of tracks to fetch (leave empty for all)"
+        required: false
+        default: ""
+
+concurrency:
+  group: daily-spotify-fetch
+  cancel-in-progress: false
+
+jobs:
+  fetch-streams:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Install Playwright Chromium and OS dependencies
+        run: python -m playwright install --with-deps chromium
+
+      - name: Fetch daily Spotify stream counts
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SYNC_TIMEZONE: "Asia/Kolkata"
+          # Optional fallback only (workflow runs 100% free with zero API keys)
+          RAPIDAPI_KEYS: ${{ secrets.RAPIDAPI_KEYS }}
+          RAPIDAPI_HOST: ${{ secrets.RAPIDAPI_HOST }}
+          RAPIDAPI_ENDPOINT_URL: ${{ secrets.RAPIDAPI_ENDPOINT_URL }}
+          # Optional free phone notifications (leave unset to skip)
+          CALLMEBOT_PHONE: ${{ secrets.CALLMEBOT_PHONE }}
+          CALLMEBOT_APIKEY: ${{ secrets.CALLMEBOT_APIKEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          NTFY_TOPIC_URL: ${{ secrets.NTFY_TOPIC_URL }}
+        run: |
+          ARGS="--smart-retry"
+          if [ -n "${{ inputs.target_date }}" ]; then
+            ARGS="$ARGS --date ${{ inputs.target_date }}"
+          fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            ARGS="$ARGS --dry-run"
+          fi
+          if [ "${{ inputs.force }}" = "true" ]; then
+            ARGS="$ARGS --force"
+          fi
+          if [ -n "${{ inputs.limit }}" ]; then
+            ARGS="$ARGS --limit ${{ inputs.limit }}"
+          fi
+          python scripts/fetch_streams.py $ARGS
