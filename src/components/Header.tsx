@@ -1,6 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
 import {
-  Activity,
   ChevronDown,
   Database,
   Download,
@@ -72,8 +71,12 @@ export const Header: React.FC<HeaderProps> = ({
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6 lg:px-8">
         {/* Brand & Catalog Title */}
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 ring-1 ring-emerald-500/30">
-            <Activity className="h-5 w-5 text-[#1ED760]" />
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-black ring-1 ring-white/15 shadow-md">
+            <img
+              src="/logo.png"
+              alt="Swami Maun Lahari Logo"
+              className="h-full w-full object-contain"
+            />
           </div>
           <div>
             <div className="flex items-center gap-2.5">
