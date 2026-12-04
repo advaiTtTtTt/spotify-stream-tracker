@@ -1126,7 +1126,7 @@ def run_daily_fetch(
                 now_local_hour=local_now.hour,
                 is_first_stale_today=(not has_stale_today),
             ):
-                is_final = local_now.hour >= 20 or report.attempt_number >= 5
+                is_final = local_now.hour >= 20 or report.attempt_number >= 6
                 notifier(
                     format_stale_message(
                         run_date=report.run_date,

@@ -148,16 +148,16 @@ def format_updated_message(
 
 
 def format_stale_message(run_date: str, attempt_number: int, is_final: bool) -> str:
-    """Format a stale-check alert for the initial 6 AM IST or final 9 PM IST attempt."""
+    """Format a stale-check alert for the initial 5:47 AM IST or final 8:47 PM IST attempt."""
     if is_final:
         return (
             f"⚠️ Spotify stream counts still unchanged for {run_date} "
-            f"after final 9 PM IST check (Attempt #{attempt_number}). "
-            "Will resume tomorrow at 6 AM IST."
+            f"after final 8:47 PM IST check (Attempt #{attempt_number}). "
+            "Will resume tomorrow at 5:47 AM IST."
         )
     return (
         f"⏳ Spotify hasn't refreshed today's counts yet ({run_date}, "
-        f"Attempt #{attempt_number}) — will auto-retry at 12 PM, 3 PM, 6 PM, 9 PM IST."
+        f"Attempt #{attempt_number}) — will auto-retry at 8:47 AM, 11:47 AM, 2:47 PM, 5:47 PM, 8:47 PM IST."
     )
 
 
@@ -166,10 +166,10 @@ def should_notify_stale(
     now_local_hour: int,
     is_first_stale_today: bool,
 ) -> bool:
-    """Only notify on the first stale attempt (6 AM IST) or the final 9 PM IST window."""
+    """Only notify on the first stale attempt (5:47 AM IST) or the final 8:47 PM IST window."""
     if is_first_stale_today or attempt_number == 1:
         return True
-    if now_local_hour >= 20 or attempt_number >= 5:
+    if now_local_hour >= 20 or attempt_number >= 6:
         return True
     return False
 

@@ -672,10 +672,10 @@ class TestSmartRetryAndNotifications(unittest.TestCase):
         self.assertEqual(len(sent_messages), 1)
         self.assertIn("auto-retry", sent_messages[0])
 
-        # Midday stale attempt (12 PM IST, attempt #2) should NOT spam phone notification
-        self.assertFalse(should_notify_stale(attempt_number=2, now_local_hour=12, is_first_stale_today=False))
-        # Final 9 PM IST stale attempt SHOULD notify
-        self.assertTrue(should_notify_stale(attempt_number=5, now_local_hour=21, is_first_stale_today=False))
+        # Midday stale attempt (11:47 AM IST, attempt #3) should NOT spam phone notification
+        self.assertFalse(should_notify_stale(attempt_number=3, now_local_hour=11, is_first_stale_today=False))
+        # Final 8:47 PM IST stale attempt SHOULD notify
+        self.assertTrue(should_notify_stale(attempt_number=6, now_local_hour=20, is_first_stale_today=False))
 
     def test_smart_retry_canary_increase_fetches_rest_and_detects_100k_milestones(self) -> None:
         tracks, prev = self._sample_catalog()
@@ -737,8 +737,8 @@ class TestSmartRetryAndNotifications(unittest.TestCase):
         self.assertIn("Swami Song A hit 200K", msg)
         self.assertIn("1,100 left to 100K", msg)
 
-        stale_msg = format_stale_message("2026-12-03", attempt_number=5, is_final=True)
-        self.assertIn("final 9 PM IST", stale_msg)
+        stale_msg = format_stale_message("2026-12-03", attempt_number=6, is_final=True)
+        self.assertIn("final 8:47 PM IST", stale_msg)
 
         session = MagicMock()
         session.post.return_value = FakeResponse(200)

@@ -2,8 +2,8 @@ name: Daily Spotify Stream Fetch
 
 on:
   schedule:
-    # Smart checkpoints: 6:00 AM, 12:00 PM, 3:00 PM, 6:00 PM, and 9:00 PM IST (UTC+05:30)
-    - cron: "30 0,6,9,12,15 * * *"
+    # Off-peak smart checkpoints: 5:47 AM, 8:47 AM, 11:47 AM, 2:47 PM, 5:47 PM, and 8:47 PM IST (UTC+05:30)
+    - cron: "17 0,3,6,9,12,15 * * *"
   workflow_dispatch:
     inputs:
       target_date:
