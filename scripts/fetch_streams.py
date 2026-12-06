@@ -843,6 +843,24 @@ def _get_local_now() -> datetime:
     return datetime.now(ZoneInfo(tz_name))
 
 
+def is_already_updated_for_date(todays_logs: Sequence[Dict[str, Any]]) -> bool:
+    """Return True if any log for today already recorded updated or baseline status."""
+    return any(row.get("sync_status") in ("updated", "baseline") for row in todays_logs)
+
+
+def check_today_updated(
+    target_date: Optional[str] = None,
+    client: Optional[SupabaseRestClient] = None,
+    now_local: Optional[datetime] = None,
+) -> Tuple[str, bool]:
+    """Fast DB-only pre-check to see if today's IST date is already updated."""
+    local_now = now_local or _get_local_now()
+    run_date = target_date or local_now.date().isoformat()
+    db_client = client if client is not None else build_supabase_client_from_env()
+    todays_logs = _load_todays_logs(db_client, run_date)
+    return run_date, is_already_updated_for_date(todays_logs)
+
+
 def run_daily_fetch(
     target_date: Optional[str] = None,
     dry_run: bool = False,
@@ -881,11 +899,7 @@ def run_daily_fetch(
         has_stale_today = any(row.get("sync_status") == "stale" for row in todays_logs)
 
         if smart_retry and not force:
-            already_fresh = any(
-                row.get("sync_status") in ("updated", "baseline")
-                for row in todays_logs
-            )
-            if already_fresh:
+            if is_already_updated_for_date(todays_logs):
                 logger.info("Today's streams are already updated. Skipping.")
                 return FetchRunReport(
                     run_date=run_date,
@@ -1126,7 +1140,7 @@ def run_daily_fetch(
                 now_local_hour=local_now.hour,
                 is_first_stale_today=(not has_stale_today),
             ):
-                is_final = local_now.hour >= 20 or report.attempt_number >= 6
+                is_final = local_now.hour >= 21 or report.attempt_number >= 9
                 notifier(
                     format_stale_message(
                         run_date=report.run_date,
@@ -1208,10 +1222,28 @@ def main() -> int:
         action="store_true",
         help="Override --smart-retry skip/canary checks and force a full catalog scrape.",
     )
+    parser.add_argument(
+        "--check-only",
+        action="store_true",
+        help="Only check Supabase fetch_logs for today and write GITHUB_OUTPUT if already updated.",
+    )
     args = parser.parse_args()
 
     if args.target_date:
         date.fromisoformat(args.target_date)
+
+    if args.check_only:
+        if args.force:
+            already_updated = False
+            run_date = args.target_date or _get_local_now().date().isoformat()
+        else:
+            run_date, already_updated = check_today_updated(target_date=args.target_date)
+        logger.info("Pre-check for %s: already_updated=%s", run_date, already_updated)
+        gh_output = os.getenv("GITHUB_OUTPUT", "").strip()
+        if gh_output:
+            with open(gh_output, "a", encoding="utf-8") as fh:
+                fh.write(f"already_updated={'true' if already_updated else 'false'}\n")
+        return 0
 
     report = run_daily_fetch(
         target_date=args.target_date,

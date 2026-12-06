@@ -2,8 +2,11 @@ name: Daily Spotify Stream Fetch
 
 on:
   schedule:
-    # Off-peak smart checkpoints: 5:47 AM, 8:47 AM, 11:47 AM, 2:47 PM, 5:47 PM, and 8:47 PM IST (UTC+05:30)
-    - cron: "17 0,3,6,9,12,15 * * *"
+    # Off-peak hourly morning retries + midday/evening checkpoints (IST = UTC+05:30):
+    # 5:13 AM, 6:13 AM, 7:13 AM, 8:13 AM, 9:13 AM, 12:13 PM, 3:13 PM, 6:13 PM, 9:13 PM IST
+    - cron: "43 23,0,1,2,3,6,9,12,15 * * *"
+  repository_dispatch:
+    types: [daily-fetch]
   workflow_dispatch:
     inputs:
       target_date:
@@ -47,12 +50,33 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          pip install requests python-dotenv
 
-      - name: Install Playwright Chromium and OS dependencies
-        run: python -m playwright install --with-deps chromium
+      - name: Pre-check if today is already updated
+        id: precheck
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SYNC_TIMEZONE: "Asia/Kolkata"
+        run: |
+          if [ "${{ inputs.force }}" = "true" ] || [ "${{ inputs.dry_run }}" = "true" ]; then
+            echo "already_updated=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          ARGS="--check-only"
+          if [ -n "${{ inputs.target_date }}" ]; then
+            ARGS="$ARGS --date ${{ inputs.target_date }}"
+          fi
+          python scripts/fetch_streams.py $ARGS
+
+      - name: Install Playwright and Chromium (only when fetch needed)
+        if: steps.precheck.outputs.already_updated != 'true'
+        run: |
+          pip install -r requirements.txt
+          python -m playwright install --with-deps chromium
 
       - name: Fetch daily Spotify stream counts
+        if: steps.precheck.outputs.already_updated != 'true'
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

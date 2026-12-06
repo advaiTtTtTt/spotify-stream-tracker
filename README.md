@@ -13,14 +13,14 @@ All analytics, velocity metrics, milestone projections, and charts are computed 
   - Top-right `100K Alerts` notification pill showing tracks within 5% or 5,000 streams of the next `100K` multiple (`100K`–`1M`).
 - **Database:** **Supabase** (PostgreSQL) storing `tracks`, `daily_streams`, and `fetch_logs` (`sync_status`, `attempt_number`) with Row Level Security (RLS).
 - **Primary Stream Source (Card-Free):** **Playwright (Headless Chromium)** inside a single reused browser context per run, navigating to `open.spotify.com/track/{id}` and intercepting Spotify Web Player's `api-partner.spotify.com/pathfinder/v1/query` (`getTrack` / `getAlbum`) GraphQL responses with strict `spotify:track:{id}` matching and header-scoped DOM fallback.
-- **Smart Retry Cron (GitHub Actions):** Runs at **5:47 AM, 8:47 AM, 11:47 AM, 2:47 PM, 5:47 PM, and 8:47 PM IST** (`17 0,3,6,9,12,15 * * *`) with `--smart-retry`:
+- **Smart Retry Cron (GitHub Actions):** Runs at **5:13 AM, 6:13 AM, 7:13 AM, 8:13 AM, 9:13 AM, 12:13 PM, 3:13 PM, 6:13 PM, and 9:13 PM IST** (`43 23,0,1,2,3,6,9,12,15 * * *`) with a fast pre-check (`--check-only` skips Chromium install when today is already updated) and `--smart-retry`:
   1. Immediately skips (exit `0`, no browser launched) if today's IST date already has `sync_status` = `updated` or `baseline`.
   2. Otherwise probes the **top 3 highest-stream active canary tracks** first. If all 3 match yesterday's count (`delta == 0`), logs `sync_status = 'stale'` and exits `0` for the next window; if at least 1 increased, fetches all remaining tracks and saves `updated`.
 - **Optional Free Phone Alerts (`scripts/notify.py`):** Supports CallMeBot WhatsApp, Telegram Bot, and ntfy.sh push notifications (any unconfigured channel is skipped).
 
 ```text
 .
-├── .github/workflows/daily_fetch.yml   # Off-peak IST retry cron (5:47AM..8:47PM IST)
+├── .github/workflows/daily_fetch.yml   # Smart IST cron (5:13AM-9:13PM IST + fast precheck)
 ├── Swami Maun Lahari (1).csv           # Source catalog CSV (56 rows -> 55 unique tracks)
 ├── schema.sql                          # Tables, grants, RLS policies, + ALTER TABLE migration
 ├── requirements.txt                    # requests, python-dotenv, playwright
@@ -94,7 +94,7 @@ In your GitHub repository, go to **Settings → Secrets and variables → Action
 | `NTFY_TOPIC_URL` | Optional | e.g. `https://ntfy.sh/your-private-topic` |
 | `RAPIDAPI_KEYS` | Optional | Comma-separated RapidAPI keys (fallback only if Playwright fails) |
 
-Scheduled runs execute at **5:47 AM, 8:47 AM, 11:47 AM, 2:47 PM, 5:47 PM, and 8:47 PM IST** using `--smart-retry`. Manual runs via **Actions → Daily Spotify Stream Fetch → Run workflow** also expose a `force` checkbox (`--force`) to bypass smart-retry skip/canary checks.
+Scheduled runs execute at **5:13 AM, 6:13 AM, 7:13 AM, 8:13 AM, 9:13 AM, 12:13 PM, 3:13 PM, 6:13 PM, and 9:13 PM IST** using `--smart-retry` (with a fast `--check-only` step that skips Chromium installation if today is already updated). Manual runs via **Actions → Daily Spotify Stream Fetch → Run workflow** also expose a `force` checkbox (`--force`) to bypass smart-retry skip/canary checks.
 
 ---
 
