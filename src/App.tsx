@@ -19,7 +19,6 @@ import {
   isSupabaseConfigured,
   signInAdmin,
   signOutAdmin,
-  toggleTrackActiveInSupabase,
   upsertTracksInSupabase,
 } from "./lib/supabase";
 import {
@@ -293,22 +292,6 @@ export function App() {
     });
   };
 
-  const handleToggleTrackActive = async (trackId: string, nextActive: boolean) => {
-    if (dataMode === "supabase") {
-      await toggleTrackActiveInSupabase(trackId, nextActive);
-      await loadData("supabase");
-      return;
-    }
-
-    setTracks((prev) => {
-      const updated = prev.map((t) =>
-        t.spotify_track_id === trackId ? { ...t, is_active: nextActive } : t
-      );
-      localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(updated));
-      return updated;
-    });
-  };
-
   const handleAdminSignIn = async (email: string, password: string) => {
     const session = await signInAdmin(email, password);
     setIsAdminSignedIn(true);
@@ -432,20 +415,17 @@ export function App() {
       <TrackDetailModal
         item={selectedTrackItem}
         onClose={() => setSelectedTrackId(null)}
-        onToggleActive={handleToggleTrackActive}
       />
 
       <TrackManagementModal
         open={manageOpen}
         onClose={() => setManageOpen(false)}
-        tracks={localizedTracks}
         dataMode={dataMode}
         isAdminSignedIn={isAdminSignedIn}
         adminEmail={adminEmail}
         onAdminSignIn={handleAdminSignIn}
         onAdminSignOut={handleAdminSignOut}
         onAddOrUpsertTracks={handleAddOrUpsertTracks}
-        onToggleTrackActive={handleToggleTrackActive}
       />
 
       <SyncLogsModal

@@ -14,8 +14,6 @@ import {
   Calendar,
   Disc3,
   ExternalLink,
-  PauseCircle,
-  PlayCircle,
   TrendingUp,
   Trophy,
   X,
@@ -32,7 +30,6 @@ import {
 interface TrackDetailModalProps {
   item: TrackAnalytics | null;
   onClose: () => void;
-  onToggleActive: (trackId: string, nextActive: boolean) => Promise<void>;
 }
 
 const RANGES: TimeRange[] = ["7D", "30D", "90D", "ALL"];
@@ -40,10 +37,8 @@ const RANGES: TimeRange[] = ["7D", "30D", "90D", "ALL"];
 export const TrackDetailModal: React.FC<TrackDetailModalProps> = ({
   item,
   onClose,
-  onToggleActive,
 }) => {
   const [range, setRange] = useState<TimeRange>("30D");
-  const [toggling, setToggling] = useState(false);
 
   const filteredHistory = useMemo(
     () => (item ? filterSeriesByRange(item.history, range) : []),
@@ -52,15 +47,6 @@ export const TrackDetailModal: React.FC<TrackDetailModalProps> = ({
 
   if (!item) return null;
   const { track } = item;
-
-  const handleToggle = async () => {
-    setToggling(true);
-    try {
-      await onToggleActive(track.spotify_track_id, !track.is_active);
-    } finally {
-      setToggling(false);
-    }
-  };
 
   return (
     <div
@@ -126,24 +112,6 @@ export const TrackDetailModal: React.FC<TrackDetailModalProps> = ({
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={handleToggle}
-              disabled={toggling}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#111724] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-white/20 disabled:opacity-50"
-            >
-              {track.is_active ? (
-                <>
-                  <PauseCircle className="h-3.5 w-3.5 text-amber-400" />
-                  <span>Deactivate</span>
-                </>
-              ) : (
-                <>
-                  <PlayCircle className="h-3.5 w-3.5 text-[#1ED760]" />
-                  <span>Reactivate</span>
-                </>
-              )}
-            </button>
             <a
               href={`https://open.spotify.com/track/${track.spotify_track_id}`}
               target="_blank"

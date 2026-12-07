@@ -5,8 +5,6 @@ import {
   KeyRound,
   LogOut,
   Plus,
-  Power,
-  Search,
   X,
 } from "lucide-react";
 import { DataSourceMode, TrackRecord } from "../types/catalog";
@@ -19,29 +17,25 @@ import {
 interface TrackManagementModalProps {
   open: boolean;
   onClose: () => void;
-  tracks: TrackRecord[];
   dataMode: DataSourceMode;
   isAdminSignedIn: boolean;
   adminEmail: string | null;
   onAdminSignIn: (email: string, password: string) => Promise<void>;
   onAdminSignOut: () => Promise<void>;
   onAddOrUpsertTracks: (newTracks: TrackRecord[]) => Promise<void>;
-  onToggleTrackActive: (trackId: string, nextActive: boolean) => Promise<void>;
 }
 
-type TabKey = "add" | "import" | "status";
+type TabKey = "add" | "import";
 
 export const TrackManagementModal: React.FC<TrackManagementModalProps> = ({
   open,
   onClose,
-  tracks,
   dataMode,
   isAdminSignedIn,
   adminEmail,
   onAdminSignIn,
   onAdminSignOut,
   onAddOrUpsertTracks,
-  onToggleTrackActive,
 }) => {
   const [tab, setTab] = useState<TabKey>("add");
   const [trackInput, setTrackInput] = useState("");
@@ -54,7 +48,6 @@ export const TrackManagementModal: React.FC<TrackManagementModalProps> = ({
 
   const [csvText, setCsvText] = useState("");
   const [csvPreview, setCsvPreview] = useState<CsvImportPreview | null>(null);
-  const [statusSearch, setStatusSearch] = useState("");
 
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
@@ -180,16 +173,6 @@ export const TrackManagementModal: React.FC<TrackManagementModalProps> = ({
     }
   };
 
-  const filteredStatusTracks = tracks.filter((t) => {
-    const q = statusSearch.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      t.song_name.toLowerCase().includes(q) ||
-      t.spotify_track_id.toLowerCase().includes(q) ||
-      t.artist.toLowerCase().includes(q)
-    );
-  });
-
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
@@ -276,7 +259,6 @@ export const TrackManagementModal: React.FC<TrackManagementModalProps> = ({
           {[
             { key: "add" as TabKey, label: "Add Track" },
             { key: "import" as TabKey, label: "Bulk Import CSV" },
-            { key: "status" as TabKey, label: `Active / Pause (${tracks.length})` },
           ].map((item) => (
             <button
               key={item.key}
@@ -484,52 +466,6 @@ export const TrackManagementModal: React.FC<TrackManagementModalProps> = ({
                 <FileUp className="h-4 w-4" />
                 <span>{busy ? "Importing..." : "Confirm Bulk Import"}</span>
               </button>
-            </div>
-          </div>
-        )}
-
-        {/* Tab 3: Active / Pause Toggle */}
-        {tab === "status" && (
-          <div className="mt-4 space-y-3">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
-              <input
-                type="text"
-                value={statusSearch}
-                onChange={(e) => setStatusSearch(e.target.value)}
-                placeholder="Filter tracks by song or Spotify ID..."
-                className="w-full rounded-xl border border-white/10 bg-[#07090E] py-2 pl-8 pr-3 text-xs text-white outline-none focus:border-emerald-500/50"
-              />
-            </div>
-
-            <div className="max-h-72 divide-y divide-white/5 overflow-y-auto rounded-xl border border-white/10 bg-[#111724]">
-              {filteredStatusTracks.map((t) => (
-                <div
-                  key={t.spotify_track_id}
-                  className="flex items-center justify-between gap-3 px-3.5 py-2.5"
-                >
-                  <div className="min-w-0">
-                    <div className="truncate text-xs font-semibold text-white">
-                      {t.song_name}
-                    </div>
-                    <div className="truncate font-mono text-[11px] text-slate-400">
-                      {t.spotify_track_id}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void onToggleTrackActive(t.spotify_track_id, !t.is_active)}
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                      t.is_active
-                        ? "bg-emerald-500/15 text-[#1ED760] hover:bg-emerald-500/25"
-                        : "bg-slate-800 text-slate-400 hover:bg-slate-700 hover:text-white"
-                    }`}
-                  >
-                    <Power className="h-3 w-3" />
-                    <span>{t.is_active ? "Active" : "Paused"}</span>
-                  </button>
-                </div>
-              ))}
             </div>
           </div>
         )}

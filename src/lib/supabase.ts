@@ -99,15 +99,3 @@ export async function upsertTracksInSupabase(tracks: TrackRecord[]): Promise<voi
     .upsert(tracks, { onConflict: "spotify_track_id" });
   if (error) throw error;
 }
-
-export async function toggleTrackActiveInSupabase(
-  spotifyTrackId: string,
-  isActive: boolean
-): Promise<void> {
-  if (!supabase) throw new Error("Supabase is not configured.");
-  const { error } = await supabase
-    .from("tracks")
-    .update({ is_active: isActive })
-    .eq("spotify_track_id", spotifyTrackId);
-  if (error) throw error;
-}
