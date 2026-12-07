@@ -141,3 +141,4 @@ export interface CatalogSummary {
 export type TimeRange = "7D" | "30D" | "90D" | "ALL";
 export type ChartMetricMode = "cumulative" | "daily";
 export type DataSourceMode = "supabase" | "demo";
+export type DisplayLanguage = "en" | "mr";

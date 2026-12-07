@@ -1,11 +1,14 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  Check,
   ExternalLink,
   Filter,
+  RotateCcw,
   Search,
+  Share2,
 } from "lucide-react";
 import { MILESTONE_TIERS, TrackAnalytics } from "../types/catalog";
 import {
@@ -40,7 +43,50 @@ interface TrackLeaderboardProps {
   sortKey: SortKey;
   sortDirection: SortDirection;
   onSortChange: (key: SortKey) => void;
+  onToggleSortDirection: () => void;
+  onResetFilters: () => void;
+  hasCustomFilters: boolean;
   onSelectTrack: (trackId: string) => void;
+}
+
+const SORT_LABELS: Record<SortKey, string> = {
+  gain24h: "24h Gain",
+  latestStreams: "Total Streams",
+  velocity7d: "7D Avg/Day",
+  velocity30d: "30D Avg/Day",
+  album_date: "Release Date",
+  song_name: "Song Title",
+  artist: "Artist",
+};
+
+function renderStreamsContent(item: TrackAnalytics): React.ReactNode {
+  if (item.belowThreshold) {
+    return (
+      <span
+        className="inline-flex items-center rounded-md bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-300 ring-1 ring-amber-500/25"
+        title="Spotify displays exact public counts once a track crosses 1,000 streams"
+      >
+        {item.latestStreams !== null && item.latestStreams > 0
+          ? `${formatNumber(item.latestStreams)} (<1K)`
+          : "< 1,000"}
+      </span>
+    );
+  }
+  return formatNumber(item.latestStreams);
+}
+
+function renderGainContent(item: TrackAnalytics): React.ReactNode {
+  const colorClass =
+    item.gain24h > 0
+      ? "text-[#1ED760]"
+      : item.gain24h < 0
+      ? "text-rose-400"
+      : "text-slate-500";
+  return (
+    <span className={colorClass}>
+      {item.belowThreshold && item.gain24h === 0 ? "—" : formatSigned(item.gain24h)}
+    </span>
+  );
 }
 
 export const TrackLeaderboard: React.FC<TrackLeaderboardProps> = ({
@@ -55,8 +101,23 @@ export const TrackLeaderboard: React.FC<TrackLeaderboardProps> = ({
   sortKey,
   sortDirection,
   onSortChange,
+  onToggleSortDirection,
+  onResetFilters,
+  hasCustomFilters,
   onSelectTrack,
 }) => {
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  const handleCopyShareLink = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      // Fallback ignored if clipboard permissions unavailable
+    }
+  };
+
   const renderSortIcon = (key: SortKey) => {
     if (sortKey !== key) {
       return <ArrowUpDown className="h-3.5 w-3.5 text-slate-600" />;
@@ -84,25 +145,25 @@ export const TrackLeaderboard: React.FC<TrackLeaderboardProps> = ({
   return (
     <section className="rounded-2xl border border-white/10 bg-[#0D121C] shadow-lg">
       {/* Toolbar */}
-      <div className="flex flex-col gap-3 border-b border-white/10 p-5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 border-b border-white/10 p-4 sm:p-5 lg:flex-row lg:items-center lg:justify-between">
         <div>
           <h2 className="text-base font-semibold text-white sm:text-lg">
             Top Daily Gainers &amp; Velocity Leaderboard
           </h2>
           <p className="mt-0.5 text-xs text-slate-400 tabular-nums">
-            Showing {rows.length} of {totalCatalogCount} unique tracks • Click any row for deep-dive charts
+            Showing {rows.length} of {totalCatalogCount} unique tracks • Tap any track for deep-dive charts
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           {/* Search Input */}
-          <div className="relative min-w-[220px] flex-1 sm:flex-initial">
+          <div className="relative min-w-[200px] flex-1 sm:flex-initial">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder="Search song, artist, ISRC, ID..."
+              placeholder="Search song, artist, ISRC..."
               className="w-full rounded-xl border border-white/10 bg-[#07090E] py-1.5 pl-8 pr-3 text-xs text-slate-100 placeholder-slate-500 outline-none transition focus:border-emerald-500/50"
             />
           </div>
@@ -149,11 +210,175 @@ export const TrackLeaderboard: React.FC<TrackLeaderboardProps> = ({
               ))}
             </select>
           </div>
+
+          {/* Mobile Sort Selector (shown on < md viewports where table headers are hidden) */}
+          <div className="flex items-center gap-1 md:hidden">
+            <div className="inline-flex items-center rounded-xl border border-white/10 bg-[#07090E] px-2.5 py-1.5 text-xs">
+              <select
+                value={sortKey}
+                onChange={(e) => onSortChange(e.target.value as SortKey)}
+                aria-label="Sort leaderboard"
+                className="bg-transparent text-xs font-medium text-slate-200 outline-none"
+              >
+                {(Object.keys(SORT_LABELS) as SortKey[]).map((key) => (
+                  <option key={key} value={key} className="bg-[#0B0F17]">
+                    Sort: {SORT_LABELS[key]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="button"
+              onClick={onToggleSortDirection}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-white/10 bg-[#07090E] text-slate-200 transition hover:border-white/20"
+              aria-label={`Sort direction ${sortDirection === "asc" ? "ascending" : "descending"}`}
+              title={sortDirection === "asc" ? "Ascending" : "Descending"}
+            >
+              {sortDirection === "asc" ? (
+                <ArrowUp className="h-3.5 w-3.5 text-[#1ED760]" />
+              ) : (
+                <ArrowDown className="h-3.5 w-3.5 text-[#1ED760]" />
+              )}
+            </button>
+          </div>
+
+          {/* Copy Shareable Filter URL */}
+          <button
+            type="button"
+            onClick={() => void handleCopyShareLink()}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#07090E] px-2.5 py-1.5 text-xs font-medium text-slate-200 transition hover:border-emerald-500/40 hover:text-white"
+            title="Copy shareable link with current search, filters, and sort"
+          >
+            {copiedLink ? (
+              <>
+                <Check className="h-3.5 w-3.5 text-[#1ED760]" />
+                <span className="text-[#1ED760]">Copied</span>
+              </>
+            ) : (
+              <>
+                <Share2 className="h-3.5 w-3.5 text-sky-400" />
+                <span className="hidden sm:inline">Share View</span>
+              </>
+            )}
+          </button>
+
+          {hasCustomFilters && (
+            <button
+              type="button"
+              onClick={onResetFilters}
+              className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-[#07090E] px-2.5 py-1.5 text-xs font-medium text-slate-400 transition hover:border-white/20 hover:text-white"
+              title="Reset search, filters, and sorting"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Reset</span>
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Table */}
-      <div className="overflow-x-auto">
+      {/* Mobile Card View (< md screens) */}
+      <div className="divide-y divide-white/5 md:hidden">
+        {rows.length === 0 ? (
+          <div className="py-12 px-4 text-center text-xs text-slate-500">
+            No tracks match your current search or filters.
+          </div>
+        ) : (
+          rows.map((item, idx) => {
+            const { track } = item;
+            return (
+              <div
+                key={track.spotify_track_id}
+                role="button"
+                tabIndex={0}
+                onClick={() => onSelectTrack(track.spotify_track_id)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    onSelectTrack(track.spotify_track_id);
+                  }
+                }}
+                className="cursor-pointer p-4 transition active:bg-white/[0.04] hover:bg-white/[0.025]"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="inline-flex h-5 min-w-[22px] items-center justify-center rounded-md bg-white/5 px-1.5 text-[11px] font-semibold text-slate-400 tabular-nums">
+                        #{idx + 1}
+                      </span>
+                      <span className="truncate text-sm font-semibold text-white">
+                        {track.song_name}
+                      </span>
+                      {!track.is_active && (
+                        <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-400">
+                          Paused
+                        </span>
+                      )}
+                      {item.currentMilestone > 0 && (
+                        <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300 ring-1 ring-emerald-500/20 tabular-nums">
+                          {formatMilestoneLabel(item.currentMilestone)}
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-1 truncate text-xs text-slate-400">
+                      {track.artist}
+                      {track.album_date ? ` • ${track.album_date}` : ""}
+                    </div>
+                  </div>
+
+                  <a
+                    href={`https://open.spotify.com/track/${track.spotify_track_id}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#07090E] text-slate-400 transition hover:text-[#1ED760]"
+                    aria-label={`Open ${track.song_name} on Spotify`}
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                </div>
+
+                {/* Compact Mobile Metrics Row */}
+                <div className="mt-3 grid grid-cols-4 items-center gap-2 rounded-xl border border-white/5 bg-[#090D16] px-3 py-2">
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-slate-500">
+                      Streams
+                    </div>
+                    <div className="mt-0.5 text-xs font-semibold text-white tabular-nums">
+                      {renderStreamsContent(item)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-slate-500">
+                      24h Gain
+                    </div>
+                    <div className="mt-0.5 text-xs font-semibold tabular-nums">
+                      {renderGainContent(item)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] uppercase tracking-wider text-slate-500">
+                      7D/day
+                    </div>
+                    <div className="mt-0.5 text-xs font-medium text-sky-300 tabular-nums">
+                      {item.velocity7d > 0 ? `+${item.velocity7d}` : "0"}
+                    </div>
+                  </div>
+                  <div className="flex flex-col items-end">
+                    <Sparkline
+                      values={item.sparkline}
+                      positive={item.velocity7d >= 0 && item.gain24h >= 0}
+                      belowThreshold={item.belowThreshold && !item.latestStreams}
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {/* Desktop Table View (>= md screens) */}
+      <div className="hidden overflow-x-auto md:block">
         <table className="w-full min-w-[940px] border-collapse text-left">
           <thead>
             <tr className="border-b border-white/10 bg-[#0A0E17]">
@@ -239,34 +464,11 @@ export const TrackLeaderboard: React.FC<TrackLeaderboardProps> = ({
                     </td>
 
                     <td className="py-3 px-3 text-right font-semibold text-white tabular-nums">
-                      {item.belowThreshold ? (
-                        <span
-                          className="inline-flex items-center rounded-md bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-300 ring-1 ring-amber-500/25"
-                          title="Spotify displays exact public counts once a track crosses 1,000 streams"
-                        >
-                          {item.latestStreams !== null && item.latestStreams > 0
-                            ? `${formatNumber(item.latestStreams)} (<1K)`
-                            : "< 1,000"}
-                        </span>
-                      ) : (
-                        formatNumber(item.latestStreams)
-                      )}
+                      {renderStreamsContent(item)}
                     </td>
 
                     <td className="py-3 px-3 text-right font-semibold tabular-nums">
-                      <span
-                        className={
-                          item.gain24h > 0
-                            ? "text-[#1ED760]"
-                            : item.gain24h < 0
-                            ? "text-rose-400"
-                            : "text-slate-500"
-                        }
-                      >
-                        {item.belowThreshold && item.gain24h === 0
-                          ? "—"
-                          : formatSigned(item.gain24h)}
-                      </span>
+                      {renderGainContent(item)}
                     </td>
 
                     <td className="py-3 px-3 text-right text-xs font-medium text-sky-300 tabular-nums">

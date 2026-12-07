@@ -12,6 +12,7 @@ import {
 import {
   ApproachingMilestoneEvent,
   DataSourceMode,
+  DisplayLanguage,
   FetchLogRecord,
 } from "../types/catalog";
 import { MilestoneAlertPill } from "./MilestoneAlertPill";
@@ -22,6 +23,8 @@ interface HeaderProps {
   dataMode: DataSourceMode;
   supabaseConfigured: boolean;
   onToggleDataMode: () => void;
+  displayLanguage: DisplayLanguage;
+  onChangeDisplayLanguage: (lang: DisplayLanguage) => void;
   latestLog: FetchLogRecord | null;
   approachingMajorMilestones: ApproachingMilestoneEvent[];
   onSelectTrack: (trackId: string) => void;
@@ -40,6 +43,8 @@ export const Header: React.FC<HeaderProps> = ({
   dataMode,
   supabaseConfigured,
   onToggleDataMode,
+  displayLanguage,
+  onChangeDisplayLanguage,
   latestLog,
   approachingMajorMilestones,
   onSelectTrack,
@@ -199,6 +204,37 @@ export const Header: React.FC<HeaderProps> = ({
               <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin text-emerald-400" : ""}`} />
             </button>
           )}
+
+          {/* 1-Click EN / MR Title Toggle */}
+          <div
+            className="inline-flex items-center rounded-lg border border-white/10 bg-[#0B0F17] p-0.5 text-xs"
+            role="group"
+            aria-label="Track title display language"
+            title="Switch track titles between English (CSV) and Marathi (Devanagari)"
+          >
+            <button
+              type="button"
+              onClick={() => onChangeDisplayLanguage("en")}
+              className={`rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+                displayLanguage === "en"
+                  ? "bg-[#1ED760] text-slate-950"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              EN
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeDisplayLanguage("mr")}
+              className={`rounded-md px-2 py-1 text-[11px] font-semibold transition ${
+                displayLanguage === "mr"
+                  ? "bg-[#1ED760] text-slate-950"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              MR
+            </button>
+          </div>
 
           {/* Top-right 100K+ Milestone Approaching Mini Notification */}
           <MilestoneAlertPill

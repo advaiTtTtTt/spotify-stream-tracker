@@ -4,6 +4,16 @@ import { buildDemoDataset } from "./lib/demoData";
 import { computeCatalogAnalytics } from "./lib/analytics";
 import { exportFullHistoryCsv, exportLeaderboardCsv } from "./lib/csv";
 import {
+  applyDisplayLanguage,
+  DISPLAY_LANG_STORAGE_KEY,
+  matchesTrackSearch,
+} from "./lib/localization";
+import {
+  DEFAULT_URL_STATE,
+  parseInitialDashboardUrlState,
+  syncDashboardUrlState,
+} from "./lib/urlState";
+import {
   fetchAllCatalogData,
   getAdminSession,
   isSupabaseConfigured,
@@ -15,6 +25,7 @@ import {
 import {
   DailyStreamRecord,
   DataSourceMode,
+  DisplayLanguage,
   FetchLogRecord,
   TrackAnalytics,
   TrackRecord,
@@ -58,6 +69,8 @@ function loadDemoWithLocalEdits(): {
 }
 
 export function App() {
+  const [initialUrlState] = useState(() => parseInitialDashboardUrlState());
+
   const [dataMode, setDataMode] = useState<DataSourceMode>(
     isSupabaseConfigured ? "supabase" : "demo"
   );
@@ -71,15 +84,26 @@ export function App() {
   const [isAdminSignedIn, setIsAdminSignedIn] = useState(false);
   const [adminEmail, setAdminEmail] = useState<string | null>(null);
 
-  // Leaderboard filter & sort state
-  const [searchQuery, setSearchQuery] = useState("");
-  const [activeFilter, setActiveFilter] = useState<ActiveFilter>("all");
-  const [tierFilter, setTierFilter] = useState<TierFilter>("all");
-  const [sortKey, setSortKey] = useState<SortKey>("gain24h");
-  const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
+  // Display language (EN / MR) & URL-synced leaderboard filter/sort state
+  const [displayLanguage, setDisplayLanguage] = useState<DisplayLanguage>(
+    initialUrlState.displayLanguage
+  );
+  const [searchQuery, setSearchQuery] = useState(initialUrlState.searchQuery);
+  const [activeFilter, setActiveFilter] = useState<ActiveFilter>(
+    initialUrlState.activeFilter
+  );
+  const [tierFilter, setTierFilter] = useState<TierFilter>(
+    initialUrlState.tierFilter
+  );
+  const [sortKey, setSortKey] = useState<SortKey>(initialUrlState.sortKey);
+  const [sortDirection, setSortDirection] = useState<SortDirection>(
+    initialUrlState.sortDirection
+  );
 
   // Modal state
-  const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
+  const [selectedTrackId, setSelectedTrackId] = useState<string | null>(
+    initialUrlState.selectedTrackId
+  );
   const [manageOpen, setManageOpen] = useState(false);
   const [logsOpen, setLogsOpen] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
@@ -123,9 +147,43 @@ export function App() {
     });
   }, []);
 
+  useEffect(() => {
+    syncDashboardUrlState({
+      searchQuery,
+      activeFilter,
+      tierFilter,
+      sortKey,
+      sortDirection,
+      displayLanguage,
+      selectedTrackId,
+    });
+  }, [
+    searchQuery,
+    activeFilter,
+    tierFilter,
+    sortKey,
+    sortDirection,
+    displayLanguage,
+    selectedTrackId,
+  ]);
+
+  const handleChangeDisplayLanguage = (lang: DisplayLanguage) => {
+    setDisplayLanguage(lang);
+    try {
+      localStorage.setItem(DISPLAY_LANG_STORAGE_KEY, lang);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
+  const localizedTracks = useMemo(
+    () => applyDisplayLanguage(tracks, displayLanguage),
+    [tracks, displayLanguage]
+  );
+
   const analytics = useMemo(
-    () => computeCatalogAnalytics(tracks, streams),
-    [tracks, streams]
+    () => computeCatalogAnalytics(localizedTracks, streams),
+    [localizedTracks, streams]
   );
 
   const filteredAndSortedRows = useMemo(() => {
@@ -143,14 +201,7 @@ export function App() {
         if ((item.latestStreams ?? 0) < minTier) return false;
       }
 
-      if (!q) return true;
-      return (
-        t.song_name.toLowerCase().includes(q) ||
-        t.artist.toLowerCase().includes(q) ||
-        (t.album ?? "").toLowerCase().includes(q) ||
-        (t.isrc ?? "").toLowerCase().includes(q) ||
-        t.spotify_track_id.toLowerCase().includes(q)
-      );
+      return matchesTrackSearch(t, q);
     });
 
     const getVal = (row: TrackAnalytics): string | number => {
@@ -193,6 +244,25 @@ export function App() {
       setSortDirection(key === "song_name" || key === "artist" ? "asc" : "desc");
     }
   };
+
+  const handleToggleSortDirection = () => {
+    setSortDirection((prev) => (prev === "asc" ? "desc" : "asc"));
+  };
+
+  const handleResetFilters = () => {
+    setSearchQuery(DEFAULT_URL_STATE.searchQuery);
+    setActiveFilter(DEFAULT_URL_STATE.activeFilter);
+    setTierFilter(DEFAULT_URL_STATE.tierFilter);
+    setSortKey(DEFAULT_URL_STATE.sortKey);
+    setSortDirection(DEFAULT_URL_STATE.sortDirection);
+  };
+
+  const hasCustomFilters =
+    searchQuery.trim() !== DEFAULT_URL_STATE.searchQuery ||
+    activeFilter !== DEFAULT_URL_STATE.activeFilter ||
+    tierFilter !== DEFAULT_URL_STATE.tierFilter ||
+    sortKey !== DEFAULT_URL_STATE.sortKey ||
+    sortDirection !== DEFAULT_URL_STATE.sortDirection;
 
   const selectedTrackItem = useMemo(
     () =>
@@ -256,13 +326,15 @@ export function App() {
   return (
     <div className="min-h-screen bg-[#07090E] text-slate-100">
       <Header
-        totalTracks={tracks.length}
+        totalTracks={localizedTracks.length}
         activeTracks={analytics.summary.activeTracksCount}
         dataMode={dataMode}
         supabaseConfigured={isSupabaseConfigured}
         onToggleDataMode={() =>
           setDataMode((m) => (m === "supabase" ? "demo" : "supabase"))
         }
+        displayLanguage={displayLanguage}
+        onChangeDisplayLanguage={handleChangeDisplayLanguage}
         latestLog={latestLog}
         approachingMajorMilestones={analytics.approachingMajorMilestones}
         onSelectTrack={setSelectedTrackId}
@@ -272,7 +344,7 @@ export function App() {
         onOpenSyncLogs={() => setLogsOpen(true)}
         onOpenSetupGuide={() => setSetupOpen(true)}
         onExportLeaderboard={() => exportLeaderboardCsv(filteredAndSortedRows)}
-        onExportFullHistory={() => exportFullHistoryCsv(tracks, streams)}
+        onExportFullHistory={() => exportFullHistoryCsv(localizedTracks, streams)}
       />
 
       <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
@@ -329,7 +401,7 @@ export function App() {
         {/* Sortable 55-Track Leaderboard (Immediately visible below KPIs) */}
         <TrackLeaderboard
           rows={filteredAndSortedRows}
-          totalCatalogCount={tracks.length}
+          totalCatalogCount={localizedTracks.length}
           searchQuery={searchQuery}
           onSearchChange={setSearchQuery}
           activeFilter={activeFilter}
@@ -339,6 +411,9 @@ export function App() {
           sortKey={sortKey}
           sortDirection={sortDirection}
           onSortChange={handleSortChange}
+          onToggleSortDirection={handleToggleSortDirection}
+          onResetFilters={handleResetFilters}
+          hasCustomFilters={hasCustomFilters}
           onSelectTrack={setSelectedTrackId}
         />
 
@@ -363,7 +438,7 @@ export function App() {
       <TrackManagementModal
         open={manageOpen}
         onClose={() => setManageOpen(false)}
-        tracks={tracks}
+        tracks={localizedTracks}
         dataMode={dataMode}
         isAdminSignedIn={isAdminSignedIn}
         adminEmail={adminEmail}
