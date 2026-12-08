@@ -2,9 +2,10 @@ name: Daily Spotify Stream Fetch
 
 on:
   schedule:
-    # Off-peak hourly morning retries + midday/evening checkpoints (IST = UTC+05:30):
-    # 5:13 AM, 6:13 AM, 7:13 AM, 8:13 AM, 9:13 AM, 12:13 PM, 3:13 PM, 6:13 PM, 9:13 PM IST
-    - cron: "43 23,0,1,2,3,6,9,12,15 * * *"
+    # Include 22:11 & 23:11 UTC (3:41 AM & 4:41 AM IST) so GitHub's 3-5h queue delays still land in morning IST,
+    # plus hourly morning slots through 10:11 AM IST and midday/evening checkpoints (IST = UTC+05:30):
+    # 3:41 AM, 4:41 AM, 5:41 AM, 6:41 AM, 7:41 AM, 8:41 AM, 9:41 AM, 11:41 AM, 2:41 PM, 5:41 PM, 8:41 PM IST
+    - cron: "11 22,23,0,1,2,3,4,6,9,12,15 * * *"
   repository_dispatch:
     types: [daily-fetch]
   workflow_dispatch:
