@@ -96,7 +96,7 @@ In your GitHub repository, go to **Settings → Secrets and variables → Action
 
 Scheduled runs execute across `11 22,23,0,1,2,3,4,6,9,12,15 * * *` (**3:41 AM – 9:41 AM IST hourly**, plus **11:41 AM, 2:41 PM, 5:41 PM, and 8:41 PM IST**) using `--smart-retry` (with a fast `--check-only` step that skips Chromium installation if today is already updated). Manual runs via **Actions → Daily Spotify Stream Fetch → Run workflow** also expose a `force` checkbox (`--force`) to bypass smart-retry skip/canary checks.
 
-> **Tip for Exact-Minute Triggers (Zero GitHub Cron Lag):** GitHub Actions free-tier `schedule` events can be delayed 2–5 hours under queue load. Because `repository_dispatch` (`types: [daily-fetch]`) is enabled, you can optionally point a free [cron-job.org](https://cron-job.org) HTTP POST (`https://api.github.com/repos/advaiTtTtTt/spotify-stream-tracker/dispatches`, body `{"event_type":"daily-fetch"}`) at 6:00 AM / 8:00 AM IST to trigger the workflow on the exact minute.
+> **Reliable Exact-Time Trigger via Netlify Scheduled Functions:** GitHub Actions free-tier `schedule` events can be delayed 2–7 hours or dropped under load. [netlify/functions/daily-sync-trigger.mts](netlify/functions/daily-sync-trigger.mts) runs on Netlify's scheduler (`5 0,1,2,3,4,8,12,23 * * *` UTC = **4:35 AM – 9:35 AM IST hourly**, plus **1:35 PM** and **5:35 PM IST**), checks Supabase `fetch_logs` for today's IST date, and immediately triggers `workflow_dispatch` on GitHub Actions only when today still needs syncing.
 
 ---
 
@@ -107,10 +107,13 @@ Scheduled runs execute across `11 22,23,0,1,2,3,4,6,9,12,15 * * *` (**3:41 AM �
 2. Add Environment Variables: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`.
 3. Deploy (`vercel.json` is preconfigured).
 
-#### Netlify
-1. Connect the repository in [app.netlify.com](https://app.netlify.com) (`netlify.toml` sets `npm run build` and `dist`).
-2. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` under **Site configuration → Environment variables**.
-3. Deploy.
+#### Netlify (Dashboard + Reliable Morning Cron Trigger)
+1. Connect the repository in [app.netlify.com](https://app.netlify.com) (`netlify.toml` builds with `npm run build`, publishes `dist`, and bundles functions with `esbuild`).
+2. Add Environment Variables under **Site configuration → Environment variables**:
+   - `VITE_SUPABASE_URL`
+   - `VITE_SUPABASE_ANON_KEY`
+   - `GITHUB_DISPATCH_TOKEN` *(Secret)* — Fine-grained GitHub PAT scoped to this repository with **Actions: Read and write** so Netlify's scheduled function can trigger `daily_fetch.yml`.
+3. Redeploy once after adding/changing env vars so Netlify Functions pick up the new runtime values.
 
 ---
 
