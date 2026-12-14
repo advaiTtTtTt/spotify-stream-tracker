@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { MILESTONE_TIERS, TrackAnalytics } from "../types/catalog";
 import {
+  formatDisplayDate,
   formatMilestoneLabel,
   formatNumber,
   formatSigned,
@@ -321,7 +322,9 @@ export const TrackLeaderboard: React.FC<TrackLeaderboardProps> = ({
                     </div>
                     <div className="mt-1 truncate text-xs text-slate-400">
                       {track.artist}
-                      {track.album_date ? ` • ${track.album_date}` : ""}
+                      {track.album_date
+                        ? ` • ${formatDisplayDate(track.album_date, { includeYear: true })}`
+                        : ""}
                     </div>
                   </div>
 
@@ -459,8 +462,10 @@ export const TrackLeaderboard: React.FC<TrackLeaderboardProps> = ({
                       {track.artist}
                     </td>
 
-                    <td className="py-3 px-3 text-xs text-slate-400 tabular-nums">
-                      {track.album_date ?? "—"}
+                    <td className="whitespace-nowrap py-3 px-3 text-xs text-slate-400 tabular-nums">
+                      {track.album_date
+                        ? formatDisplayDate(track.album_date, { includeYear: true })
+                        : "—"}
                     </td>
 
                     <td className="py-3 px-3 text-right font-semibold text-white tabular-nums">

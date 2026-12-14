@@ -46,6 +46,104 @@ export function formatMilestoneLabel(tier: MilestoneTier | 0): string {
   return `${tier / 1000}K`;
 }
 
+const SHORT_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+interface ParsedDateParts {
+  year: number;
+  monthIndex: number | null;
+  day: number | null;
+}
+
+function parseDateParts(raw: string): ParsedDateParts | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  // Parse calendar dates directly so YYYY-MM-DD never shifts backward across negative UTC offsets
+  if (!/[T\s]\d{2}:\d{2}/.test(trimmed)) {
+    const match = /^(\d{4})(?:-(\d{1,2})(?:-(\d{1,2}))?)?$/.exec(trimmed);
+    if (match) {
+      const year = Number(match[1]);
+      const monthNum = match[2] ? Number(match[2]) : null;
+      const dayNum = match[3] ? Number(match[3]) : null;
+      if (monthNum !== null && (monthNum < 1 || monthNum > 12)) return null;
+      if (dayNum !== null && (dayNum < 1 || dayNum > 31)) return null;
+      return {
+        year,
+        monthIndex: monthNum !== null ? monthNum - 1 : null,
+        day: dayNum,
+      };
+    }
+  }
+
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return {
+    year: parsed.getFullYear(),
+    monthIndex: parsed.getMonth(),
+    day: parsed.getDate(),
+  };
+}
+
+/** Format a date strictly as "14 Dec" (never numeric months). */
+export function formatShortDate(raw: string | null | undefined): string {
+  if (!raw) return "—";
+  const parts = parseDateParts(raw);
+  if (!parts) return raw;
+  if (parts.monthIndex === null) return String(parts.year);
+  const month = SHORT_MONTHS[parts.monthIndex];
+  if (parts.day === null) return `${month} ${parts.year}`;
+  return `${parts.day} ${month}`;
+}
+
+/**
+ * Format a date as "14 Dec" (or "14 Dec 2025" when includeYear is requested
+ * or when the date is in a different calendar year).
+ */
+export function formatDisplayDate(
+  raw: string | null | undefined,
+  options?: { includeYear?: boolean }
+): string {
+  if (!raw) return "—";
+  const parts = parseDateParts(raw);
+  if (!parts) return raw;
+  if (parts.monthIndex === null) return String(parts.year);
+
+  const month = SHORT_MONTHS[parts.monthIndex];
+  if (parts.day === null) return `${month} ${parts.year}`;
+
+  const currentYear = new Date().getFullYear();
+  const showYear = Boolean(options?.includeYear) || parts.year !== currentYear;
+  return showYear
+    ? `${parts.day} ${month} ${parts.year}`
+    : `${parts.day} ${month}`;
+}
+
+/** Format an ISO sync timestamp in local time as "14 Dec, 06:28 AM". */
+export function formatSyncTimestamp(isoTimestamp: string | null | undefined): string {
+  if (!isoTimestamp) return "";
+  const dt = new Date(isoTimestamp);
+  if (Number.isNaN(dt.getTime())) return isoTimestamp;
+  const datePart = `${dt.getDate()} ${SHORT_MONTHS[dt.getMonth()]}`;
+  const timePart = dt.toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  return `${datePart}, ${timePart}`;
+}
+
 export function isMajorMilestoneTier(tier: MilestoneTier): boolean {
   return (MAJOR_MILESTONE_TIERS as readonly number[]).includes(tier);
 }

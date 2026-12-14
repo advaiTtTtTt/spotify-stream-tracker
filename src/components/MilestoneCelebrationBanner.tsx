@@ -1,7 +1,11 @@
 import React, { useMemo, useState } from "react";
 import { ArrowUpRight, PartyPopper, Sparkles, Trophy, X } from "lucide-react";
 import { MilestoneCrossingEvent } from "../types/catalog";
-import { formatMilestoneLabel, formatNumber } from "../lib/analytics";
+import {
+  formatDisplayDate,
+  formatMilestoneLabel,
+  formatNumber,
+} from "../lib/analytics";
 
 interface MilestoneCelebrationBannerProps {
   crossings: MilestoneCrossingEvent[];
@@ -77,7 +81,7 @@ export const MilestoneCelebrationBanner: React.FC<MilestoneCelebrationBannerProp
                 Major Milestone Unlocked
               </span>
               <span className="text-xs text-slate-300 tabular-nums">
-                {primary.crossedDate}
+                {formatDisplayDate(primary.crossedDate)}
               </span>
             </div>
 

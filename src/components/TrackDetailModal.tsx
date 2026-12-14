@@ -22,8 +22,10 @@ import { TimeRange, TrackAnalytics } from "../types/catalog";
 import {
   filterSeriesByRange,
   formatCompactNumber,
+  formatDisplayDate,
   formatMilestoneLabel,
   formatNumber,
+  formatShortDate,
   formatSigned,
 } from "../lib/analytics";
 
@@ -95,7 +97,7 @@ export const TrackDetailModal: React.FC<TrackDetailModalProps> = ({
               {track.album_date && (
                 <span className="inline-flex items-center gap-1 rounded-lg bg-white/5 px-2.5 py-1 tabular-nums">
                   <Calendar className="h-3.5 w-3.5 text-slate-500" />
-                  {track.album_date}
+                  {formatDisplayDate(track.album_date, { includeYear: true })}
                 </span>
               )}
               {track.duration && (
@@ -160,7 +162,9 @@ export const TrackDetailModal: React.FC<TrackDetailModalProps> = ({
               {item.peakDayDelta ? formatSigned(item.peakDayDelta.delta) : "—"}
             </div>
             <div className="mt-0.5 text-xs text-slate-400 tabular-nums">
-              {item.peakDayDelta ? item.peakDayDelta.date : "No delta data"}
+              {item.peakDayDelta
+                ? formatDisplayDate(item.peakDayDelta.date)
+                : "No delta data"}
             </div>
           </div>
 
@@ -270,7 +274,7 @@ export const TrackDetailModal: React.FC<TrackDetailModalProps> = ({
                       fontSize={10}
                       tickLine={false}
                       axisLine={false}
-                      tickFormatter={(v: string) => v.slice(5)}
+                      tickFormatter={(v: string) => formatShortDate(v)}
                     />
                     <YAxis
                       stroke="#64748B"
@@ -288,6 +292,7 @@ export const TrackDetailModal: React.FC<TrackDetailModalProps> = ({
                         borderRadius: "10px",
                         fontSize: "12px",
                       }}
+                      labelFormatter={(label) => formatDisplayDate(String(label))}
                       formatter={(value: unknown) => [
                         value !== null ? formatNumber(Number(value)) : "< 1,000",
                         "Streams",
@@ -321,7 +326,7 @@ export const TrackDetailModal: React.FC<TrackDetailModalProps> = ({
                       fontSize={10}
                       tickLine={false}
                       axisLine={false}
-                      tickFormatter={(v: string) => v.slice(5)}
+                      tickFormatter={(v: string) => formatShortDate(v)}
                     />
                     <YAxis
                       stroke="#64748B"
@@ -338,6 +343,7 @@ export const TrackDetailModal: React.FC<TrackDetailModalProps> = ({
                         borderRadius: "10px",
                         fontSize: "12px",
                       }}
+                      labelFormatter={(label) => formatDisplayDate(String(label))}
                       formatter={(value: unknown) => [
                         formatSigned(Number(value)),
                         "Daily Gain",
@@ -378,7 +384,9 @@ export const TrackDetailModal: React.FC<TrackDetailModalProps> = ({
                     .slice(0, 10)
                     .map((snap) => (
                       <tr key={snap.recorded_date}>
-                        <td className="px-3 py-2 text-slate-300">{snap.recorded_date}</td>
+                        <td className="px-3 py-2 text-slate-300">
+                          {formatDisplayDate(snap.recorded_date)}
+                        </td>
                         <td className="px-3 py-2 text-right font-medium text-white">
                           {!snap.below_threshold && snap.stream_count !== null
                             ? formatNumber(snap.stream_count)

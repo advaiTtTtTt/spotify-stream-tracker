@@ -8,7 +8,13 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { CatalogSummary, FetchLogRecord } from "../types/catalog";
-import { formatNumber, formatPct, formatSigned } from "../lib/analytics";
+import {
+  formatDisplayDate,
+  formatNumber,
+  formatPct,
+  formatSigned,
+  formatSyncTimestamp,
+} from "../lib/analytics";
 
 interface KpiCardsProps {
   summary: CatalogSummary;
@@ -22,13 +28,10 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
   onOpenSyncLogs,
 }) => {
   const syncTimestamp = latestLog?.created_at
-    ? new Date(latestLog.created_at).toLocaleString(undefined, {
-        month: "short",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    : summary.latestSyncDate ?? "No runs yet";
+    ? formatSyncTimestamp(latestLog.created_at)
+    : summary.latestSyncDate
+    ? formatDisplayDate(summary.latestSyncDate)
+    : "No runs yet";
 
   const syncStatus = latestLog?.sync_status ?? null;
   const isStale = syncStatus === "stale";
@@ -115,7 +118,7 @@ export const KpiCards: React.FC<KpiCardsProps> = ({
         </div>
         <p className="mt-2 text-xs text-slate-400">
           {summary.latestSyncDate
-            ? `Snapshot date: ${summary.latestSyncDate}`
+            ? `Snapshot date: ${formatDisplayDate(summary.latestSyncDate)}`
             : "Awaiting first daily snapshot"}
         </p>
       </div>

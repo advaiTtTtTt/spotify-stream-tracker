@@ -19,7 +19,9 @@ import {
 import {
   filterSeriesByRange,
   formatCompactNumber,
+  formatDisplayDate,
   formatNumber,
+  formatShortDate,
   formatSigned,
 } from "../lib/analytics";
 
@@ -144,7 +146,7 @@ export const CatalogGrowthChart: React.FC<CatalogGrowthChartProps> = ({
                   tickLine={false}
                   axisLine={false}
                   minTickGap={24}
-                  tickFormatter={(val: string) => val.slice(5)}
+                  tickFormatter={(val: string) => formatShortDate(val)}
                 />
                 <YAxis
                   stroke="#64748B"
@@ -161,7 +163,9 @@ export const CatalogGrowthChart: React.FC<CatalogGrowthChartProps> = ({
                     const point = payload[0].payload as CatalogSeriesPoint;
                     return (
                       <div className="rounded-xl border border-white/10 bg-[#0B0F17]/95 px-3.5 py-2.5 text-xs shadow-xl backdrop-blur">
-                        <div className="font-semibold text-white">{point.date}</div>
+                        <div className="font-semibold text-white">
+                          {formatDisplayDate(point.date)}
+                        </div>
                         <div className="mt-1.5 space-y-1 tabular-nums">
                           <div className="flex items-center justify-between gap-4">
                             <span className="text-slate-400">Total Streams:</span>
@@ -206,7 +210,7 @@ export const CatalogGrowthChart: React.FC<CatalogGrowthChartProps> = ({
                   tickLine={false}
                   axisLine={false}
                   minTickGap={24}
-                  tickFormatter={(val: string) => val.slice(5)}
+                  tickFormatter={(val: string) => formatShortDate(val)}
                 />
                 <YAxis
                   stroke="#64748B"
@@ -223,7 +227,9 @@ export const CatalogGrowthChart: React.FC<CatalogGrowthChartProps> = ({
                     const point = payload[0].payload as CatalogSeriesPoint;
                     return (
                       <div className="rounded-xl border border-white/10 bg-[#0B0F17]/95 px-3.5 py-2.5 text-xs shadow-xl backdrop-blur">
-                        <div className="font-semibold text-white">{point.date}</div>
+                        <div className="font-semibold text-white">
+                          {formatDisplayDate(point.date)}
+                        </div>
                         <div className="mt-1.5 space-y-1 tabular-nums">
                           <div className="flex items-center justify-between gap-4">
                             <span className="text-slate-400">New Streams:</span>

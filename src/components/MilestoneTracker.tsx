@@ -4,7 +4,11 @@ import {
   ApproachingMilestoneEvent,
   MilestoneCrossingEvent,
 } from "../types/catalog";
-import { formatMilestoneLabel, formatNumber } from "../lib/analytics";
+import {
+  formatDisplayDate,
+  formatMilestoneLabel,
+  formatNumber,
+} from "../lib/analytics";
 
 interface MilestoneTrackerProps {
   recentCrossings: MilestoneCrossingEvent[];
@@ -58,7 +62,7 @@ export const MilestoneTracker: React.FC<MilestoneTrackerProps> = ({
                     {evt.songName}
                   </div>
                   <div className="mt-0.5 truncate text-xs text-slate-400">
-                    {evt.artist} • Crossed on {evt.crossedDate}
+                    {evt.artist} • Crossed on {formatDisplayDate(evt.crossedDate)}
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-2.5">

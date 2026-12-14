@@ -1,6 +1,7 @@
 import React from "react";
 import { AlertTriangle, CheckCircle2, Clock, Server, X } from "lucide-react";
 import { FetchLogRecord } from "../types/catalog";
+import { formatDisplayDate } from "../lib/analytics";
 
 interface SyncLogsModalProps {
   open: boolean;
@@ -78,7 +79,7 @@ export const SyncLogsModal: React.FC<SyncLogsModalProps> = ({
                         <AlertTriangle className="h-4 w-4 text-amber-400" />
                       )}
                       <span className="text-sm font-semibold text-white tabular-nums">
-                        {log.run_date}
+                        {formatDisplayDate(log.run_date)}
                       </span>
                       <span
                         className={`rounded-full px-2 py-0.5 text-[11px] font-semibold uppercase ${statusBadgeStyle}`}
