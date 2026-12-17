@@ -280,6 +280,36 @@ export const CATALOG_EN_MAP: Record<string, TrackLocalization> = {
     "song_name": "Tujha Bodh Abhed",
     "artist": "Guru Prasad",
     "album": "Tujha Bodh Abhed"
+  },
+  "1yvnEVWVu6UWC5UaAtIqcM": {
+    "song_name": "Pativrata Anusuya",
+    "artist": "Guru Prasad",
+    "album": "Pativrata Anusuya"
+  },
+  "2Xs3KrUzJ6Q3ukAnt1DLyM": {
+    "song_name": "Jo Jo Re Bala",
+    "artist": "Guru Prasad,Swami Maun Lahari,Jagdish Bhalerao",
+    "album": "Jo Jo Re Bala"
+  },
+  "372ax4xjtC6DIBs17y4Uoy": {
+    "song_name": "Kon Siddha Karel",
+    "artist": "Guru Prasad,Swami Maun Lahari,Jagdish Bhalerao",
+    "album": "Kon Siddha Karel"
+  },
+  "48AJRnMjENGH0IzXz3DGdq": {
+    "song_name": "Sadguru Varnan Hoi Na",
+    "artist": "Guru Prasad",
+    "album": "Sadguru Varnan Hoi Na"
+  },
+  "4WUHIngiTkNMKfmgDgxqBJ": {
+    "song_name": "Jo Jo Re Lala",
+    "artist": "Guru Prasad,Swami Maun Lahari,Jagdish Bhalerao",
+    "album": "Jo Jo Re Lala"
+  },
+  "7aQoJM8bDnhBDrpx7adK40": {
+    "song_name": "Kaun Siddha Karega (Hindi)",
+    "artist": "Guru Prasad",
+    "album": "Kaun Siddha Karega (Hindi)"
   }
 };
 
@@ -559,5 +589,35 @@ export const CATALOG_MR_MAP: Record<string, TrackLocalization> = {
     "song_name": "तुझा बोध अभेद",
     "artist": "गुरू प्रसाद",
     "album": "तुझा बोध अभेद"
+  },
+  "1yvnEVWVu6UWC5UaAtIqcM": {
+    "song_name": "Pativrata Anusuya",
+    "artist": "गुरू प्रसाद",
+    "album": "Pativrata Anusuya"
+  },
+  "2Xs3KrUzJ6Q3ukAnt1DLyM": {
+    "song_name": "जो जो रे बाळा",
+    "artist": "गुरू प्रसाद, स्वामी मौन लहरी, जगदीश भालेराव",
+    "album": "जो जो रे बाळा"
+  },
+  "372ax4xjtC6DIBs17y4Uoy": {
+    "song_name": "कोण सिद्ध करेल",
+    "artist": "गुरू प्रसाद, स्वामी मौन लहरी, जगदीश भालेराव",
+    "album": "कोण सिद्ध करेल"
+  },
+  "48AJRnMjENGH0IzXz3DGdq": {
+    "song_name": "सद्गुरू वर्णन होई ना",
+    "artist": "गुरू प्रसाद",
+    "album": "सद्गुरू वर्णन होई ना"
+  },
+  "4WUHIngiTkNMKfmgDgxqBJ": {
+    "song_name": "Jo Jo Re Lala",
+    "artist": "गुरू प्रसाद, स्वामी मौन लहरी, जगदीश भालेराव",
+    "album": "Jo Jo Re Lala"
+  },
+  "7aQoJM8bDnhBDrpx7adK40": {
+    "song_name": "Kaun Siddha Karega (Hindi)",
+    "artist": "गुरू प्रसाद",
+    "album": "Kaun Siddha Karega (Hindi)"
   }
 };

@@ -338,8 +338,7 @@ export function App() {
               <Info className="h-4 w-4 shrink-0 text-sky-400" />
               <span>
                 <strong>Local Preview Mode:</strong> Displaying deterministic 90-day analytics for all{" "}
-                <strong>55 unique tracks</strong> deduplicated from{" "}
-                <code className="text-sky-100">Swami Maun Lahari (1).csv</code>.
+                <strong>{localizedTracks.length} unique tracks</strong> in your catalog seed.
               </span>
             </div>
             <button

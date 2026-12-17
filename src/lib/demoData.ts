@@ -23,9 +23,8 @@ export interface DemoDataset {
 }
 
 /**
- * Generates a deterministic 90-day analytics dataset grounded in the real 55 unique
- * tracks from "Swami Maun Lahari (1).csv" so the full dashboard works immediately
- * before connecting live Supabase credentials.
+ * Generates a deterministic 90-day analytics dataset grounded in the catalog seeds
+ * so the full dashboard works immediately before connecting live Supabase credentials.
  */
 export function buildDemoDataset(): DemoDataset {
   const tracks: TrackRecord[] = CATALOG_SEED_TRACKS.map((t) => ({
@@ -56,7 +55,7 @@ export function buildDemoDataset(): DemoDataset {
 
   for (const track of tracks) {
     const seed = hashString(track.spotify_track_id);
-    const pop = track.initial_popularity ?? 20;
+    const pop = track.initial_popularity ?? 0;
     const releaseIso = track.album_date ?? startWindow;
     const effectiveStart = releaseIso > startWindow ? releaseIso : startWindow;
 
@@ -125,17 +124,18 @@ export function buildDemoDataset(): DemoDataset {
   }
 
   // Generate 14 realistic daily fetch_logs entries
+  const totalCatalogCount = tracks.length;
   const fetchLogs: FetchLogRecord[] = [];
   for (let offset = 0; offset < 14; offset++) {
     const runDate = addDays(todayIso, -offset);
     const partialIssue = offset === 3;
-    const primaryCount = partialIssue ? 54 : 55;
+    const primaryCount = partialIssue ? totalCatalogCount - 1 : totalCatalogCount;
 
     fetchLogs.push({
       id: 14 - offset,
       run_date: runDate,
-      total_tracks: 55,
-      succeeded: partialIssue ? 54 : 55,
+      total_tracks: totalCatalogCount,
+      succeeded: partialIssue ? totalCatalogCount - 1 : totalCatalogCount,
       failed: partialIssue ? 1 : 0,
       sync_status: partialIssue ? "partial" : "updated",
       attempt_number: offset === 0 ? 2 : 1,

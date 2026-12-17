@@ -15,7 +15,7 @@ export const SetupGuideModal: React.FC<SetupGuideModalProps> = ({ open, onClose 
       detail: "Open Supabase SQL Editor, paste schema.sql, and execute to create tracks, daily_streams, fetch_logs, and RLS policies.",
     },
     {
-      title: "2. Seed Your 55 Unique Catalog Tracks",
+      title: "2. Seed Your Unique Catalog Tracks",
       detail: "Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in .env, then run: python3 scripts/seed_tracks.py",
     },
     {
@@ -45,7 +45,7 @@ export const SetupGuideModal: React.FC<SetupGuideModalProps> = ({ open, onClose 
             <div>
               <h2 className="text-lg font-bold text-white">Connect Live Supabase Stack</h2>
               <p className="text-xs text-slate-400">
-                Currently displaying deterministic preview data for your 55 tracks
+                Currently displaying deterministic preview data for your catalog tracks
               </p>
             </div>
           </div>

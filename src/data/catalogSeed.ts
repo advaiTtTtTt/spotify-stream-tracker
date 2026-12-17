@@ -1,6 +1,6 @@
 import type { TrackRecord } from "../types/catalog";
 
-// Auto-generated from "Swami Maun Lahari (1).csv" (56 CSV rows -> 55 unique Spotify Track IDs)
+// Catalog seed tracks (55 unique tracks from "Swami Maun Lahari (1).csv" + 6 Dec 2026 releases = 61 unique Spotify Track IDs)
 export const CATALOG_SEED_TRACKS: TrackRecord[] = [
   {
     "spotify_track_id": "4bvo00jLfhaATYjeNJhTA0",
@@ -605,6 +605,72 @@ export const CATALOG_SEED_TRACKS: TrackRecord[] = [
     "duration": "07:00",
     "isrc": "INH412606415",
     "initial_popularity": 1,
+    "is_active": true
+  },
+  {
+    "spotify_track_id": "48AJRnMjENGH0IzXz3DGdq",
+    "song_name": "Sadguru Varnan Hoi Na",
+    "artist": "Guru Prasad",
+    "album": "Sadguru Varnan Hoi Na",
+    "album_date": "2026-12-16",
+    "duration": "05:32",
+    "isrc": null,
+    "initial_popularity": null,
+    "is_active": true
+  },
+  {
+    "spotify_track_id": "2Xs3KrUzJ6Q3ukAnt1DLyM",
+    "song_name": "Jo Jo Re Bala",
+    "artist": "Guru Prasad,Swami Maun Lahari,Jagdish Bhalerao",
+    "album": "Jo Jo Re Bala",
+    "album_date": "2026-12-16",
+    "duration": "04:30",
+    "isrc": null,
+    "initial_popularity": null,
+    "is_active": true
+  },
+  {
+    "spotify_track_id": "7aQoJM8bDnhBDrpx7adK40",
+    "song_name": "Kaun Siddha Karega (Hindi)",
+    "artist": "Guru Prasad",
+    "album": "Kaun Siddha Karega (Hindi)",
+    "album_date": "2026-12-16",
+    "duration": "05:59",
+    "isrc": null,
+    "initial_popularity": null,
+    "is_active": true
+  },
+  {
+    "spotify_track_id": "4WUHIngiTkNMKfmgDgxqBJ",
+    "song_name": "Jo Jo Re Lala",
+    "artist": "Guru Prasad,Swami Maun Lahari,Jagdish Bhalerao",
+    "album": "Jo Jo Re Lala",
+    "album_date": "2026-12-16",
+    "duration": "04:50",
+    "isrc": null,
+    "initial_popularity": null,
+    "is_active": true
+  },
+  {
+    "spotify_track_id": "372ax4xjtC6DIBs17y4Uoy",
+    "song_name": "Kon Siddha Karel",
+    "artist": "Guru Prasad,Swami Maun Lahari,Jagdish Bhalerao",
+    "album": "Kon Siddha Karel",
+    "album_date": "2026-12-16",
+    "duration": "06:03",
+    "isrc": null,
+    "initial_popularity": null,
+    "is_active": true
+  },
+  {
+    "spotify_track_id": "1yvnEVWVu6UWC5UaAtIqcM",
+    "song_name": "Pativrata Anusuya",
+    "artist": "Guru Prasad",
+    "album": "Pativrata Anusuya",
+    "album_date": "2026-12-16",
+    "duration": "06:43",
+    "isrc": null,
+    "initial_popularity": null,
     "is_active": true
   }
 ];
