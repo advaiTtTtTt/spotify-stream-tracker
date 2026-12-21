@@ -310,6 +310,56 @@ export const CATALOG_EN_MAP: Record<string, TrackLocalization> = {
     "song_name": "Kaun Siddha Karega (Hindi)",
     "artist": "Guru Prasad",
     "album": "Kaun Siddha Karega (Hindi)"
+  },
+  "0zkXql9T3vmwywsLSxUSeJ": {
+    "song_name": "Sadbuddhi De Gururaya",
+    "artist": "Guru Prasad,Swami Maun Lahari,Jagdish Bhalerao",
+    "album": "Sadbuddhi De Gururaya"
+  },
+  "16NT4aFmi7WWH9lJyt0DNh": {
+    "song_name": "Magne Magato Mi Aata",
+    "artist": "Guru Prasad,Swami Maun Lahari,Jagdish Bhalerao",
+    "album": "Magne Magato Mi Aata"
+  },
+  "1FqBMHbYqkIO90VNsblaVO": {
+    "song_name": "Gita Saar",
+    "artist": "Guru Prasad,Swami Maun Lahari,Jagdish Bhalerao",
+    "album": "Gita Saar"
+  },
+  "1yvKffZhullJgufdOQGsA0": {
+    "song_name": "Jiv Tochi Ase Shiv",
+    "artist": "Guru Prasad,Swami Maun Lahari,Jagdish Bhalerao",
+    "album": "Jiv Tochi Ase Shiv"
+  },
+  "3KjLxNRmbcGDRv8DSUrr9f": {
+    "song_name": "Pativrata Anasuya",
+    "artist": "Guru Prasad",
+    "album": "Pativrata Anasuya"
+  },
+  "3MSjlJlLfxMS2BXQyPP8lU": {
+    "song_name": "Teri Leela",
+    "artist": "Guru Prasad,Swami Maun Lahari,Jagdish Bhalerao",
+    "album": "Teri Leela"
+  },
+  "4ANsgkFVnZ7SEabuX1rOUD": {
+    "song_name": "Anatho Ke Nath (Hindi)",
+    "artist": "Guru Prasad,Swami Maun Lahari,Jagdish Bhalerao",
+    "album": "Anatho Ke Nath (Hindi)"
+  },
+  "5LYx48LLJbmgQ7tdhgkGzR": {
+    "song_name": "Swamina Naman",
+    "artist": "Guru Prasad,Swami Maun Lahari,Jagdish Bhalerao",
+    "album": "Swamina Naman"
+  },
+  "5naABGMkCvq7X5SVEs1BP0": {
+    "song_name": "Jiv Wahi Hai Shiv",
+    "artist": "Guru Prasad,Swami Maun Lahari,Jagdish Bhalerao",
+    "album": "Jiv Wahi Hai Shiv"
+  },
+  "7alEfMPkhXr40HjXOUuEDK": {
+    "song_name": "Swami Prem Ka Saagar (Hindi)",
+    "artist": "Guru Prasad,Swami Maun Lahari,Jagdish Bhalerao",
+    "album": "Swami Prem Ka Saagar (Hindi)"
   }
 };
 
@@ -619,5 +669,55 @@ export const CATALOG_MR_MAP: Record<string, TrackLocalization> = {
     "song_name": "Kaun Siddha Karega (Hindi)",
     "artist": "गुरू प्रसाद",
     "album": "Kaun Siddha Karega (Hindi)"
+  },
+  "0zkXql9T3vmwywsLSxUSeJ": {
+    "song_name": "सद्बुद्धी दे गुरुराया",
+    "artist": "गुरू प्रसाद, स्वामी मौन लहरी, जगदीश भालेराव",
+    "album": "सद्बुद्धी दे गुरुराया"
+  },
+  "16NT4aFmi7WWH9lJyt0DNh": {
+    "song_name": "मागणे मागतो मी आता",
+    "artist": "गुरू प्रसाद, स्वामी मौन लहरी, जगदीश भालेराव",
+    "album": "मागणे मागतो मी आता"
+  },
+  "1FqBMHbYqkIO90VNsblaVO": {
+    "song_name": "गीता सार",
+    "artist": "गुरू प्रसाद, स्वामी मौन लहरी, जगदीश भालेराव",
+    "album": "गीता सार"
+  },
+  "1yvKffZhullJgufdOQGsA0": {
+    "song_name": "जीव तोची असे शिव",
+    "artist": "गुरू प्रसाद, स्वामी मौन लहरी, जगदीश भालेराव",
+    "album": "जीव तोची असे शिव"
+  },
+  "3KjLxNRmbcGDRv8DSUrr9f": {
+    "song_name": "Pativrata Anasuya",
+    "artist": "गुरू प्रसाद",
+    "album": "Pativrata Anasuya"
+  },
+  "3MSjlJlLfxMS2BXQyPP8lU": {
+    "song_name": "Teri Leela",
+    "artist": "गुरू प्रसाद, स्वामी मौन लहरी, जगदीश भालेराव",
+    "album": "Teri Leela"
+  },
+  "4ANsgkFVnZ7SEabuX1rOUD": {
+    "song_name": "Anatho Ke Nath (Hindi)",
+    "artist": "गुरू प्रसाद, स्वामी मौन लहरी, जगदीश भालेराव",
+    "album": "Anatho Ke Nath (Hindi)"
+  },
+  "5LYx48LLJbmgQ7tdhgkGzR": {
+    "song_name": "स्वामींना नमन",
+    "artist": "गुरू प्रसाद, स्वामी मौन लहरी, जगदीश भालेराव",
+    "album": "स्वामींना नमन"
+  },
+  "5naABGMkCvq7X5SVEs1BP0": {
+    "song_name": "Jiv Wahi Hai Shiv",
+    "artist": "गुरू प्रसाद, स्वामी मौन लहरी, जगदीश भालेराव",
+    "album": "Jiv Wahi Hai Shiv"
+  },
+  "7alEfMPkhXr40HjXOUuEDK": {
+    "song_name": "Swami Prem Ka Saagar (Hindi)",
+    "artist": "गुरू प्रसाद, स्वामी मौन लहरी, जगदीश भालेराव",
+    "album": "Swami Prem Ka Saagar (Hindi)"
   }
 };

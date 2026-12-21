@@ -1,6 +1,6 @@
 import type { TrackRecord } from "../types/catalog";
 
-// Catalog seed tracks (55 unique tracks from "Swami Maun Lahari (1).csv" + 6 Dec 2026 releases = 61 unique Spotify Track IDs)
+// Catalog seed tracks (55 tracks from "Swami Maun Lahari (1).csv" + 16 Dec 2026 releases = 71 unique Spotify Track IDs)
 export const CATALOG_SEED_TRACKS: TrackRecord[] = [
   {
     "spotify_track_id": "4bvo00jLfhaATYjeNJhTA0",
@@ -669,6 +669,116 @@ export const CATALOG_SEED_TRACKS: TrackRecord[] = [
     "album": "Pativrata Anusuya",
     "album_date": "2026-12-16",
     "duration": "06:43",
+    "isrc": null,
+    "initial_popularity": null,
+    "is_active": true
+  },
+  {
+    "spotify_track_id": "4ANsgkFVnZ7SEabuX1rOUD",
+    "song_name": "Anatho Ke Nath (Hindi)",
+    "artist": "Guru Prasad,Swami Maun Lahari,Jagdish Bhalerao",
+    "album": "Anatho Ke Nath (Hindi)",
+    "album_date": "2026-12-18",
+    "duration": "03:45",
+    "isrc": null,
+    "initial_popularity": null,
+    "is_active": true
+  },
+  {
+    "spotify_track_id": "1FqBMHbYqkIO90VNsblaVO",
+    "song_name": "Gita Saar",
+    "artist": "Guru Prasad,Swami Maun Lahari,Jagdish Bhalerao",
+    "album": "Gita Saar",
+    "album_date": "2026-12-18",
+    "duration": "05:42",
+    "isrc": null,
+    "initial_popularity": null,
+    "is_active": true
+  },
+  {
+    "spotify_track_id": "5naABGMkCvq7X5SVEs1BP0",
+    "song_name": "Jiv Wahi Hai Shiv",
+    "artist": "Guru Prasad,Swami Maun Lahari,Jagdish Bhalerao",
+    "album": "Jiv Wahi Hai Shiv",
+    "album_date": "2026-12-18",
+    "duration": "05:55",
+    "isrc": null,
+    "initial_popularity": null,
+    "is_active": true
+  },
+  {
+    "spotify_track_id": "16NT4aFmi7WWH9lJyt0DNh",
+    "song_name": "Magne Magato Mi Aata",
+    "artist": "Guru Prasad,Swami Maun Lahari,Jagdish Bhalerao",
+    "album": "Magne Magato Mi Aata",
+    "album_date": "2026-12-18",
+    "duration": "06:32",
+    "isrc": null,
+    "initial_popularity": null,
+    "is_active": true
+  },
+  {
+    "spotify_track_id": "3KjLxNRmbcGDRv8DSUrr9f",
+    "song_name": "Pativrata Anasuya",
+    "artist": "Guru Prasad",
+    "album": "Pativrata Anasuya",
+    "album_date": "2026-12-18",
+    "duration": "06:32",
+    "isrc": null,
+    "initial_popularity": null,
+    "is_active": true
+  },
+  {
+    "spotify_track_id": "0zkXql9T3vmwywsLSxUSeJ",
+    "song_name": "Sadbuddhi De Gururaya",
+    "artist": "Guru Prasad,Swami Maun Lahari,Jagdish Bhalerao",
+    "album": "Sadbuddhi De Gururaya",
+    "album_date": "2026-12-18",
+    "duration": "05:45",
+    "isrc": null,
+    "initial_popularity": null,
+    "is_active": true
+  },
+  {
+    "spotify_track_id": "7alEfMPkhXr40HjXOUuEDK",
+    "song_name": "Swami Prem Ka Saagar (Hindi)",
+    "artist": "Guru Prasad,Swami Maun Lahari,Jagdish Bhalerao",
+    "album": "Swami Prem Ka Saagar (Hindi)",
+    "album_date": "2026-12-18",
+    "duration": "05:32",
+    "isrc": null,
+    "initial_popularity": null,
+    "is_active": true
+  },
+  {
+    "spotify_track_id": "5LYx48LLJbmgQ7tdhgkGzR",
+    "song_name": "Swamina Naman",
+    "artist": "Guru Prasad,Swami Maun Lahari,Jagdish Bhalerao",
+    "album": "Swamina Naman",
+    "album_date": "2026-12-18",
+    "duration": "06:22",
+    "isrc": null,
+    "initial_popularity": null,
+    "is_active": true
+  },
+  {
+    "spotify_track_id": "3MSjlJlLfxMS2BXQyPP8lU",
+    "song_name": "Teri Leela",
+    "artist": "Guru Prasad,Swami Maun Lahari,Jagdish Bhalerao",
+    "album": "Teri Leela",
+    "album_date": "2026-12-18",
+    "duration": "05:28",
+    "isrc": null,
+    "initial_popularity": null,
+    "is_active": true
+  },
+  {
+    "spotify_track_id": "1yvKffZhullJgufdOQGsA0",
+    "song_name": "Jiv Tochi Ase Shiv",
+    "artist": "Guru Prasad,Swami Maun Lahari,Jagdish Bhalerao",
+    "album": "Jiv Tochi Ase Shiv",
+    "album_date": "2026-12-18",
+    "duration": "06:07",
     "isrc": null,
     "initial_popularity": null,
     "is_active": true
