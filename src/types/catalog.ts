@@ -116,6 +116,17 @@ export interface ApproachingMilestoneEvent {
   estDays: number | null;
 }
 
+export interface RecentUploadEvent {
+  trackId: string;
+  songName: string;
+  artist: string;
+  album: string | null;
+  albumDate: string | null;
+  addedDate: string;
+  currentStreams: number | null;
+  belowThreshold: boolean;
+}
+
 export interface CatalogSeriesPoint {
   date: string;
   totalStreams: number;

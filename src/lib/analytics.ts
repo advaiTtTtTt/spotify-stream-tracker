@@ -7,10 +7,13 @@ import {
   MILESTONE_TIERS,
   MilestoneCrossingEvent,
   MilestoneTier,
+  RecentUploadEvent,
   TimeRange,
   TrackAnalytics,
   TrackRecord,
 } from "../types/catalog";
+
+const RECENT_UPLOAD_WINDOW_DAYS = 7;
 
 export function formatNumber(value: number | null | undefined): string {
   if (value === null || value === undefined || Number.isNaN(value)) return "—";
@@ -154,6 +157,21 @@ function addDaysIso(isoDate: string, deltaDays: number): string {
   return dt.toISOString().slice(0, 10);
 }
 
+function toLocalIsoCalendarDate(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return trimmed;
+  }
+  const dt = new Date(trimmed);
+  if (Number.isNaN(dt.getTime())) return null;
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, "0");
+  const d = String(dt.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
 function computeWindowVelocity(
   history: DailyStreamRecord[],
   latestDate: string,
@@ -227,11 +245,14 @@ export interface ComputedCatalogAnalytics {
   todayMajorCrossings: MilestoneCrossingEvent[];
   approachingMilestones: ApproachingMilestoneEvent[];
   approachingMajorMilestones: ApproachingMilestoneEvent[];
+  recentUploads: RecentUploadEvent[];
+  recentUploadIds: Set<string>;
 }
 
 export function computeCatalogAnalytics(
   tracks: TrackRecord[],
-  streams: DailyStreamRecord[]
+  streams: DailyStreamRecord[],
+  nowDate: Date = new Date()
 ): ComputedCatalogAnalytics {
   const historyByTrack = new Map<string, DailyStreamRecord[]>();
   const allDatesSet = new Set<string>();
@@ -464,6 +485,38 @@ export function computeCatalogAnalytics(
   const inactiveTracksCount = tracks.length - activeTracksCount;
   const belowThresholdCount = trackAnalytics.filter((t) => t.belowThreshold).length;
 
+  const todayLocalIso = toLocalIsoCalendarDate(nowDate.toISOString()) ?? new Date().toISOString().slice(0, 10);
+  const recentUploadCutoff = addDaysIso(todayLocalIso, -RECENT_UPLOAD_WINDOW_DAYS);
+  const recentUploads: RecentUploadEvent[] = [];
+  const recentUploadIds = new Set<string>();
+
+  for (const item of trackAnalytics) {
+    if (!item.track.is_active) continue;
+    const addedDate =
+      toLocalIsoCalendarDate(item.track.created_at) ??
+      toLocalIsoCalendarDate(item.track.album_date);
+    if (!addedDate || addedDate < recentUploadCutoff) continue;
+
+    recentUploadIds.add(item.track.spotify_track_id);
+    recentUploads.push({
+      trackId: item.track.spotify_track_id,
+      songName: item.track.song_name,
+      artist: item.track.artist,
+      album: item.track.album,
+      albumDate: item.track.album_date,
+      addedDate,
+      currentStreams: item.latestStreams,
+      belowThreshold: item.belowThreshold,
+    });
+  }
+
+  recentUploads.sort(
+    (a, b) =>
+      b.addedDate.localeCompare(a.addedDate) ||
+      (b.albumDate ?? "").localeCompare(a.albumDate ?? "") ||
+      a.songName.localeCompare(b.songName)
+  );
+
   return {
     summary: {
       totalStreams,
@@ -484,6 +537,8 @@ export function computeCatalogAnalytics(
     todayMajorCrossings,
     approachingMilestones,
     approachingMajorMilestones,
+    recentUploads,
+    recentUploadIds,
   };
 }
 

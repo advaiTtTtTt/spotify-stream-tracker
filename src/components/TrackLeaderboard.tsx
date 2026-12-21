@@ -47,6 +47,7 @@ interface TrackLeaderboardProps {
   onToggleSortDirection: () => void;
   onResetFilters: () => void;
   hasCustomFilters: boolean;
+  recentUploadIds?: Set<string>;
   onSelectTrack: (trackId: string) => void;
 }
 
@@ -105,6 +106,7 @@ export const TrackLeaderboard: React.FC<TrackLeaderboardProps> = ({
   onToggleSortDirection,
   onResetFilters,
   hasCustomFilters,
+  recentUploadIds,
   onSelectTrack,
 }) => {
   const [copiedLink, setCopiedLink] = useState(false);
@@ -309,6 +311,11 @@ export const TrackLeaderboard: React.FC<TrackLeaderboardProps> = ({
                       <span className="truncate text-sm font-semibold text-white">
                         {track.song_name}
                       </span>
+                      {recentUploadIds?.has(track.spotify_track_id) && (
+                        <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-sky-300 ring-1 ring-sky-400/30">
+                          New
+                        </span>
+                      )}
                       {!track.is_active && (
                         <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-400">
                           Paused
@@ -436,6 +443,11 @@ export const TrackLeaderboard: React.FC<TrackLeaderboardProps> = ({
                         <span className="font-semibold text-white group-hover:text-[#1ED760] transition">
                           {track.song_name}
                         </span>
+                        {recentUploadIds?.has(track.spotify_track_id) && (
+                          <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-sky-300 ring-1 ring-sky-400/30">
+                            New
+                          </span>
+                        )}
                         {!track.is_active && (
                           <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-400">
                             Paused

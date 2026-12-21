@@ -26,11 +26,18 @@ import {
   DataSourceMode,
   DisplayLanguage,
   FetchLogRecord,
+  RecentUploadEvent,
   TrackAnalytics,
   TrackRecord,
 } from "./types/catalog";
 import { Header } from "./components/Header";
 import { MilestoneCelebrationBanner } from "./components/MilestoneCelebrationBanner";
+import {
+  getRecentUploadKey,
+  loadSeenUploadKeys,
+  NewUploadsBanner,
+  saveSeenUploadKeys,
+} from "./components/NewUploadsBanner";
 import { KpiCards } from "./components/KpiCards";
 import { CatalogGrowthChart } from "./components/CatalogGrowthChart";
 import { MilestoneTracker } from "./components/MilestoneTracker";
@@ -102,6 +109,9 @@ export function App() {
   // Modal state
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(
     initialUrlState.selectedTrackId
+  );
+  const [seenUploadKeys, setSeenUploadKeys] = useState<Set<string>>(() =>
+    loadSeenUploadKeys()
   );
   const [manageOpen, setManageOpen] = useState(false);
   const [logsOpen, setLogsOpen] = useState(false);
@@ -183,6 +193,39 @@ export function App() {
   const analytics = useMemo(
     () => computeCatalogAnalytics(localizedTracks, streams),
     [localizedTracks, streams]
+  );
+
+  const unseenRecentUploads = useMemo(
+    () =>
+      analytics.recentUploads.filter(
+        (evt) => !seenUploadKeys.has(getRecentUploadKey(evt))
+      ),
+    [analytics.recentUploads, seenUploadKeys]
+  );
+
+  const handleMarkUploadsSeen = useCallback((events: RecentUploadEvent[]) => {
+    if (events.length === 0) return;
+    setSeenUploadKeys((prev) => {
+      const next = new Set(prev);
+      for (const evt of events) {
+        next.add(getRecentUploadKey(evt));
+      }
+      saveSeenUploadKeys(next);
+      return next;
+    });
+  }, []);
+
+  const handleSelectTrack = useCallback(
+    (trackId: string) => {
+      setSelectedTrackId(trackId);
+      const matchingUpload = analytics.recentUploads.find(
+        (evt) => evt.trackId === trackId
+      );
+      if (matchingUpload) {
+        handleMarkUploadsSeen([matchingUpload]);
+      }
+    },
+    [analytics.recentUploads, handleMarkUploadsSeen]
   );
 
   const filteredAndSortedRows = useMemo(() => {
@@ -320,7 +363,10 @@ export function App() {
         onChangeDisplayLanguage={handleChangeDisplayLanguage}
         latestLog={latestLog}
         approachingMajorMilestones={analytics.approachingMajorMilestones}
-        onSelectTrack={setSelectedTrackId}
+        recentUploads={analytics.recentUploads}
+        seenUploadKeys={seenUploadKeys}
+        onMarkUploadsSeen={handleMarkUploadsSeen}
+        onSelectTrack={handleSelectTrack}
         loading={loading}
         onRefresh={() => void loadData(dataMode)}
         onOpenManageTracks={() => setManageOpen(true)}
@@ -367,10 +413,17 @@ export function App() {
           </div>
         )}
 
+        {/* Notification Banner for Recently Uploaded/Discovered Tracks */}
+        <NewUploadsBanner
+          unseenUploads={unseenRecentUploads}
+          onSelectTrack={handleSelectTrack}
+          onDismissAll={handleMarkUploadsSeen}
+        />
+
         {/* Celebratory Hero Banner for 100K–1M Milestones Crossed Today */}
         <MilestoneCelebrationBanner
           crossings={analytics.todayMajorCrossings}
-          onSelectTrack={setSelectedTrackId}
+          onSelectTrack={handleSelectTrack}
         />
 
         {/* Top KPI Cards */}
@@ -380,7 +433,7 @@ export function App() {
           onOpenSyncLogs={() => setLogsOpen(true)}
         />
 
-        {/* Sortable 55-Track Leaderboard (Immediately visible below KPIs) */}
+        {/* Sortable Track Leaderboard (Immediately visible below KPIs) */}
         <TrackLeaderboard
           rows={filteredAndSortedRows}
           totalCatalogCount={localizedTracks.length}
@@ -396,7 +449,8 @@ export function App() {
           onToggleSortDirection={handleToggleSortDirection}
           onResetFilters={handleResetFilters}
           hasCustomFilters={hasCustomFilters}
-          onSelectTrack={setSelectedTrackId}
+          recentUploadIds={analytics.recentUploadIds}
+          onSelectTrack={handleSelectTrack}
         />
 
         {/* Catalog Growth Chart (Below Leaderboard) */}
@@ -406,7 +460,7 @@ export function App() {
         <MilestoneTracker
           recentCrossings={analytics.recentCrossings}
           approachingMilestones={analytics.approachingMilestones}
-          onSelectTrack={setSelectedTrackId}
+          onSelectTrack={handleSelectTrack}
         />
       </main>
 

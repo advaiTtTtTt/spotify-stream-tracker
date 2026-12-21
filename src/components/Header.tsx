@@ -14,8 +14,10 @@ import {
   DataSourceMode,
   DisplayLanguage,
   FetchLogRecord,
+  RecentUploadEvent,
 } from "../types/catalog";
 import { MilestoneAlertPill } from "./MilestoneAlertPill";
+import { NewUploadsPill } from "./NewUploadsPill";
 
 interface HeaderProps {
   totalTracks: number;
@@ -27,6 +29,9 @@ interface HeaderProps {
   onChangeDisplayLanguage: (lang: DisplayLanguage) => void;
   latestLog: FetchLogRecord | null;
   approachingMajorMilestones: ApproachingMilestoneEvent[];
+  recentUploads: RecentUploadEvent[];
+  seenUploadKeys: Set<string>;
+  onMarkUploadsSeen: (events: RecentUploadEvent[]) => void;
   onSelectTrack: (trackId: string) => void;
   loading: boolean;
   onRefresh: () => void;
@@ -47,6 +52,9 @@ export const Header: React.FC<HeaderProps> = ({
   onChangeDisplayLanguage,
   latestLog,
   approachingMajorMilestones,
+  recentUploads,
+  seenUploadKeys,
+  onMarkUploadsSeen,
   onSelectTrack,
   loading,
   onRefresh,
@@ -236,7 +244,13 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           </div>
 
-          {/* Top-right 100K+ Milestone Approaching Mini Notification */}
+          {/* Top-right New Uploads & 100K+ Milestone Notification Pills */}
+          <NewUploadsPill
+            uploads={recentUploads}
+            seenKeys={seenUploadKeys}
+            onSelectTrack={onSelectTrack}
+            onMarkAllSeen={onMarkUploadsSeen}
+          />
           <MilestoneAlertPill
             items={approachingMajorMilestones}
             onSelectTrack={onSelectTrack}
