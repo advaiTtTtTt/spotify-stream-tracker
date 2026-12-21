@@ -29,6 +29,12 @@ import requests
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from scripts.artist_discovery import (
+    DiscoveredRelease,
+    discover_new_releases,
+    parse_album_tracks_payload,
+    parse_artist_discography_releases,
+)
 from scripts.notify import (
     detect_approaching_major_milestones,
     detect_major_milestone_hits,
@@ -528,6 +534,69 @@ class SpotifyPlaywrightProvider(StreamProvider):
             except Exception:  # noqa: BLE001
                 pass
 
+    def _browse_and_collect_pathfinder(
+        self,
+        url: str,
+        is_ready: Callable[[List[Dict[str, Any]]], bool],
+    ) -> List[Dict[str, Any]]:
+        """Open a Spotify Web Player URL and collect Pathfinder GraphQL JSON payloads."""
+        context = self._ensure_started()
+        page = context.new_page()
+        payloads: List[Dict[str, Any]] = []
+
+        def _handle_response(response: Any) -> None:
+            try:
+                resp_url = str(response.url)
+                if not self._is_pathfinder_response(resp_url) or response.status != 200:
+                    return
+                payload = response.json()
+                if isinstance(payload, dict):
+                    payloads.append(payload)
+            except Exception:  # noqa: BLE001
+                return
+
+        page.on("response", _handle_response)
+        try:
+            page.goto(url, wait_until="domcontentloaded", timeout=self.timeout_ms)
+            deadline = time.monotonic() + (self.timeout_ms / 1000.0)
+            while time.monotonic() < deadline:
+                if is_ready(payloads):
+                    return payloads
+                page.wait_for_timeout(200)
+            return payloads
+        except Exception as exc:  # noqa: BLE001
+            raise ProviderError(
+                self.name,
+                f"Playwright navigation failed for {url}: {exc}",
+                retryable=True,
+            ) from exc
+        finally:
+            try:
+                page.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def fetch_artist_releases(self, artist_id: str) -> List[DiscoveredRelease]:
+        """Load an artist's discography page and extract release metadata."""
+        url = f"https://open.spotify.com/artist/{artist_id}/discography/all"
+        payloads = self._browse_and_collect_pathfinder(
+            url,
+            is_ready=lambda p: (
+                lambda res: bool(res[0]) or res[1] == 0
+            )(parse_artist_discography_releases(p)),
+        )
+        releases, _ = parse_artist_discography_releases(payloads)
+        return releases
+
+    def fetch_album_tracks(self, album_id: str) -> List[Dict[str, Any]]:
+        """Load an album/single page and extract normalized track rows."""
+        url = f"https://open.spotify.com/album/{album_id}"
+        payloads = self._browse_and_collect_pathfinder(
+            url,
+            is_ready=lambda p: bool(parse_album_tracks_payload(p, album_id)),
+        )
+        return parse_album_tracks_payload(payloads, album_id)
+
     def close(self) -> None:
         """Close the shared Chromium browser and Playwright runtime cleanly."""
         for obj, method in (
@@ -915,18 +984,20 @@ def run_daily_fetch(
         list(providers) if providers is not None else build_default_providers(mock=mock)
     )
 
+    all_db_tracks: List[Dict[str, Any]] = []
     if db_client is not None:
-        tracks = db_client.select(
+        all_db_tracks = db_client.select(
             table="tracks",
-            columns="spotify_track_id,song_name,is_active",
-            filters={"is_active": "eq.true"},
+            columns="spotify_track_id,song_name,album,album_date,is_active",
             order="created_at.asc",
         )
+        tracks = [t for t in all_db_tracks if t.get("is_active", True)]
         previous_map = load_previous_stream_map(db_client, run_date)
     else:
         from scripts.seed_tracks import parse_and_deduplicate_csv, resolve_csv_path
 
         tracks = parse_and_deduplicate_csv(resolve_csv_path(None)).unique_tracks
+        all_db_tracks = list(tracks)
         previous_map = {}
 
     if limit is not None and limit > 0:
@@ -1012,6 +1083,47 @@ def run_daily_fetch(
                     )
 
         if not canary_aborted_stale:
+            # Discover any brand-new releases uploaded by monitored artists before scraping streams
+            discovery_provider = next(
+                (
+                    prov
+                    for prov in active_providers
+                    if prov.is_configured()
+                    and hasattr(prov, "fetch_artist_releases")
+                    and hasattr(prov, "fetch_album_tracks")
+                ),
+                None,
+            )
+            if discovery_provider is not None and not mock and limit is None:
+                discovered_tracks = discover_new_releases(
+                    provider=discovery_provider,  # type: ignore[arg-type]
+                    existing_tracks=all_db_tracks,
+                    reference_date=run_date,
+                )
+                if discovered_tracks:
+                    if not dry_run and db_client is not None:
+                        db_client.upsert(
+                            table="tracks",
+                            rows=discovered_tracks,
+                            on_conflict="spotify_track_id",
+                            batch_size=100,
+                        )
+                    for row in discovered_tracks:
+                        tracks.append(row)
+                        track_names[row["spotify_track_id"]] = row.get(
+                            "song_name", row["spotify_track_id"]
+                        )
+                    report.total_tracks = len(tracks)
+                    logger.info(
+                        "Auto-discovered %d new track(s)%s: %s",
+                        len(discovered_tracks),
+                        " (dry-run; skipped Supabase upsert)" if dry_run else "",
+                        ", ".join(
+                            f"{r['song_name']} ({r['spotify_track_id']})"
+                            for r in discovered_tracks
+                        ),
+                    )
+
             for idx, track in enumerate(tracks):
                 track_id = track["spotify_track_id"]
                 song_name = track_names[track_id]

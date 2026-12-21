@@ -10,6 +10,13 @@ from typing import Any, Callable, Dict, List, Optional
 from unittest.mock import MagicMock, patch
 from zoneinfo import ZoneInfo
 
+from scripts.artist_discovery import (
+    DiscoveredRelease,
+    discover_new_releases,
+    parse_album_tracks_payload,
+    parse_artist_discography_releases,
+    select_candidate_releases_to_inspect,
+)
 from scripts.fetch_streams import (
     RapidAPIStreamProvider,
     SpotifyPlaywrightProvider,
@@ -69,6 +76,7 @@ class FakeSupabaseClient:
         self.tracks = tracks
         self.previous_streams = previous_streams or []
         self.todays_logs = todays_logs or []
+        self.upserted_tracks: List[Dict[str, Any]] = []
         self.upserted_snapshots: List[Dict[str, Any]] = []
         self.inserted_logs: List[Dict[str, Any]] = []
 
@@ -82,7 +90,9 @@ class FakeSupabaseClient:
         return []
 
     def upsert(self, table: str, rows: List[Dict[str, Any]], **kwargs: Any) -> List[Dict[str, Any]]:
-        if table == "daily_streams":
+        if table == "tracks":
+            self.upserted_tracks.extend(rows)
+        elif table == "daily_streams":
             self.upserted_snapshots.extend(rows)
         return rows
 
@@ -767,6 +777,200 @@ class TestSmartRetryAndNotifications(unittest.TestCase):
         res = dispatch_notification(msg, config=cfg, session=session)
         self.assertEqual(res, {"telegram": True, "ntfy": True})
         self.assertNotIn("callmebot", res)
+
+
+class TestArtistAutoDiscovery(unittest.TestCase):
+    def test_parse_artist_discography_and_album_tracks(self) -> None:
+        artist_payloads = [
+            {
+                "data": {
+                    "artistUnion": {
+                        "discography": {
+                            "all": {
+                                "totalCount": 2,
+                                "items": [
+                                    {
+                                        "releases": {
+                                            "items": [
+                                                {
+                                                    "uri": "spotify:album:ALB_NEW",
+                                                    "name": "Swami Krupa",
+                                                    "type": "SINGLE",
+                                                    "date": {"isoString": "2026-12-22T00:00:00Z"},
+                                                    "tracks": {"totalCount": 1},
+                                                },
+                                                {
+                                                    "uri": "spotify:album:ALB_OLD",
+                                                    "name": "Swamina Naman",
+                                                    "type": "SINGLE",
+                                                    "date": {"isoString": "2026-12-18T00:00:00Z"},
+                                                    "tracks": {"totalCount": 1},
+                                                },
+                                            ]
+                                        }
+                                    }
+                                ],
+                            }
+                        }
+                    }
+                }
+            }
+        ]
+        releases, total = parse_artist_discography_releases(artist_payloads)
+        self.assertEqual(total, 2)
+        self.assertEqual(len(releases), 2)
+        self.assertEqual(releases[0].album_id, "ALB_NEW")
+        self.assertEqual(releases[0].album_date, "2026-12-22")
+
+        album_payloads = [
+            {
+                "data": {
+                    "albumUnion": {
+                        "uri": "spotify:album:ALB_NEW",
+                        "name": "Swami Krupa",
+                        "date": {"isoString": "2026-12-22T00:00:00Z"},
+                        "tracksV2": {
+                            "items": [
+                                {
+                                    "track": {
+                                        "uri": "spotify:track:TRK_NEW_1",
+                                        "name": "Swami Krupa",
+                                        "duration": {"totalMilliseconds": 245000},
+                                        "artists": {
+                                            "items": [
+                                                {"profile": {"name": "Guru Prasad"}},
+                                                {"profile": {"name": "Swami Maun Lahari"}},
+                                            ]
+                                        },
+                                    }
+                                }
+                            ]
+                        },
+                    }
+                }
+            }
+        ]
+        tracks = parse_album_tracks_payload(album_payloads, expected_album_id="ALB_NEW")
+        self.assertEqual(len(tracks), 1)
+        self.assertEqual(tracks[0]["spotify_track_id"], "TRK_NEW_1")
+        self.assertEqual(tracks[0]["artist"], "Guru Prasad,Swami Maun Lahari")
+        self.assertEqual(tracks[0]["duration"], "04:05")
+        self.assertEqual(tracks[0]["album_date"], "2026-12-22")
+
+    def test_select_candidates_skips_synced_localized_dates_and_catches_new(self) -> None:
+        existing_db = [
+            {
+                "spotify_track_id": "EXISTING_1",
+                "song_name": "स्वामींना नमन",
+                "album": "स्वामींना नमन",
+                "album_date": "2026-12-18",
+                "is_active": True,
+            }
+        ]
+        releases = [
+            # Localized in DB, count 1 == 1 -> must NOT inspect!
+            DiscoveredRelease("ALB_18", "Swamina Naman", "2026-12-18", "SINGLE", 1),
+            # Too old (>30d) -> ignored
+            DiscoveredRelease("ALB_OLD", "Old Track", "2026-10-01", "SINGLE", 1),
+            # Brand-new release -> inspected!
+            DiscoveredRelease("ALB_22", "Nava Abhang", "2026-12-22", "SINGLE", 1),
+        ]
+        candidates = select_candidate_releases_to_inspect(
+            releases=releases,
+            existing_tracks=existing_db,
+            reference_date="2026-12-22",
+            lookback_days=30,
+        )
+        self.assertEqual([c.album_id for c in candidates], ["ALB_22"])
+
+    def test_discovery_end_to_end_adds_and_scrapes_in_same_run(self) -> None:
+        existing = [
+            {
+                "spotify_track_id": "T1",
+                "song_name": "Existing Hit",
+                "album": "Existing Hit",
+                "album_date": "2026-12-18",
+                "is_active": True,
+            }
+        ]
+        prev = [{"spotify_track_id": "T1", "stream_count": 50000}]
+        fake_db = FakeSupabaseClient(tracks=list(existing), previous_streams=prev)
+
+        class DiscoveryAndStreamProvider(StreamProvider):
+            name = "discovery_mock"
+
+            def __init__(self) -> None:
+                self.inspected_albums: List[str] = []
+
+            def is_configured(self) -> bool:
+                return True
+
+            def fetch_artist_releases(self, artist_id: str) -> List[DiscoveredRelease]:
+                if artist_id == "ART_BROKEN":
+                    raise RuntimeError("Transient artist timeout")
+                return [
+                    DiscoveredRelease("ALB_EX", "Existing Hit", "2026-12-18", "SINGLE", 1),
+                    DiscoveredRelease("ALB_NEW_1", "New Upload Song", "2026-12-18", "SINGLE", 1),
+                    DiscoveredRelease("ALB_NEW_2", "Brand New Single", "2026-12-22", "SINGLE", 1),
+                ]
+
+            def fetch_album_tracks(self, album_id: str) -> List[Dict[str, Any]]:
+                self.inspected_albums.append(album_id)
+                if album_id == "ALB_NEW_1":
+                    return [
+                        {
+                            "spotify_track_id": "T_NEW_1",
+                            "song_name": "New Upload Song",
+                            "artist": "Guru Prasad",
+                            "album": "New Upload Song",
+                            "album_date": "2026-12-18",
+                            "duration": "04:12",
+                            "isrc": None,
+                            "initial_popularity": None,
+                            "is_active": True,
+                        }
+                    ]
+                if album_id == "ALB_NEW_2":
+                    return [
+                        {
+                            "spotify_track_id": "T_NEW_2",
+                            "song_name": "Brand New Single",
+                            "artist": "Guru Prasad",
+                            "album": "Brand New Single",
+                            "album_date": "2026-12-22",
+                            "duration": "03:50",
+                            "isrc": None,
+                            "initial_popularity": None,
+                            "is_active": True,
+                        }
+                    ]
+                return []
+
+            def fetch_track_streams(self, track_id: str) -> StreamQuote:
+                if track_id == "T1":
+                    return StreamQuote(stream_count=50250, below_threshold=False, provider=self.name)
+                return StreamQuote(stream_count=0, below_threshold=True, provider=self.name)
+
+        provider_inst = DiscoveryAndStreamProvider()
+        with patch.dict(os.environ, {"SPOTIFY_MONITORED_ARTIST_IDS": "ART_BROKEN,ART_OK"}):
+            report = run_daily_fetch(
+                target_date="2026-12-22",
+                smart_retry=True,
+                providers=[provider_inst],
+                client=fake_db,  # type: ignore[arg-type]
+                sleep_fn=lambda _: None,
+                notifier=lambda _: {},
+            )
+
+        self.assertEqual(report.sync_status, "updated")
+        self.assertEqual(report.total_tracks, 3)
+        self.assertEqual(report.succeeded, 3)
+        # ALB_EX on 2026-12-18 must be skipped once missing quota (1) on 2026-12-18 is filled
+        self.assertEqual(sorted(provider_inst.inspected_albums), ["ALB_NEW_1", "ALB_NEW_2"])
+        self.assertEqual([t["spotify_track_id"] for t in fake_db.upserted_tracks], ["T_NEW_2", "T_NEW_1"])
+        snap_ids = [s["spotify_track_id"] for s in fake_db.upserted_snapshots]
+        self.assertEqual(snap_ids, ["T1", "T_NEW_2", "T_NEW_1"])
+        self.assertTrue(fake_db.upserted_snapshots[1]["below_threshold"])
 
 
 if __name__ == "__main__":
