@@ -2,10 +2,10 @@ name: Daily Spotify Stream Fetch
 
 on:
   schedule:
-    # Include 22:11 & 23:11 UTC (3:41 AM & 4:41 AM IST) so GitHub's 3-5h queue delays still land in morning IST,
-    # plus hourly morning slots through 10:11 AM IST and midday/evening checkpoints (IST = UTC+05:30):
-    # 3:41 AM, 4:41 AM, 5:41 AM, 6:41 AM, 7:41 AM, 8:41 AM, 9:41 AM, 11:41 AM, 2:41 PM, 5:41 PM, 8:41 PM IST
-    - cron: "11 22,23,0,1,2,3,4,6,9,12,15 * * *"
+    # Morning-only GitHub fallback slots (5:47 AM, 7:47 AM, 9:47 AM, 1:47 PM IST).
+    # Primary triggers arrive via Netlify Scheduled Function workflow_dispatch (4:35 AM IST onward)
+    # so queued overnight GitHub schedule triggers cannot fire early at ~3:18 AM IST mid-rollover.
+    - cron: "17 0,2,4,8 * * *"
   repository_dispatch:
     types: [daily-fetch]
   workflow_dispatch:

@@ -1059,25 +1059,37 @@ def run_daily_fetch(
                     if c_idx < len(canary_tracks) - 1 and max_delay > 0:
                         sleep_fn(random.uniform(min_delay, max_delay))
 
-                if comparable_results and all(
-                    curr == prev for _, curr, prev in comparable_results
-                ):
+                require_full_rollover = local_now.hour < 12 and len(comparable_results) >= 2
+                unchanged_count = sum(
+                    1 for _, curr, prev in comparable_results if curr == prev
+                )
+                is_canary_stale = bool(comparable_results) and (
+                    unchanged_count > 0
+                    if require_full_rollover
+                    else unchanged_count == len(comparable_results)
+                )
+                if is_canary_stale:
                     canary_aborted_stale = True
                     report.sync_status = "stale"
                     checkpoint_label = local_now.strftime("%I:%M %p IST")
                     report.provider_summary = {"canary_checked": len(comparable_results)}
+                    updated_canary = len(comparable_results) - unchanged_count
+                    reason = (
+                        f"Partial Spotify rollover detected ({updated_canary}/{len(comparable_results)} canary tracks updated at {checkpoint_label}); waiting for full catalog refresh."
+                        if unchanged_count < len(comparable_results)
+                        else f"All {len(comparable_results)} canary tracks unchanged (delta == 0) vs previous snapshot; next retry window will run automatically."
+                    )
                     report.error_details = [
                         {
                             "spotify_track_id": "CANARY_PROBE",
                             "song_name": f"Checkpoint #{attempt_number} ({checkpoint_label})",
-                            "error": (
-                                f"All {len(comparable_results)} canary tracks unchanged (delta == 0) "
-                                "vs previous snapshot; next retry window will run automatically."
-                            ),
+                            "error": reason,
                         }
                     ]
                     logger.info(
-                        "Canary tracks unchanged (delta == 0) at %s. Marked stale; skipping remaining %d tracks.",
+                        "Canary check stale (%d/%d unchanged) at %s. Skipping remaining %d tracks.",
+                        unchanged_count,
+                        len(comparable_results),
                         checkpoint_label,
                         max(0, len(tracks) - len(canary_tracks)),
                     )
@@ -1200,6 +1212,68 @@ def run_daily_fetch(
                     and track_id not in prefetched_errors
                 ):
                     sleep_fn(random.uniform(min_delay, max_delay))
+
+            # End-of-run safeguard: re-check established >=10K tracks that returned delta=0
+            # in case Spotify edge caches lagged a few minutes behind canary tracks.
+            stale_recheck_candidates = [
+                snap
+                for snap in snapshots
+                if not snap.get("below_threshold")
+                and int(snap.get("daily_delta") or 0) == 0
+                and previous_map.get(snap["spotify_track_id"], 0) >= 10_000
+            ][:10]
+            if stale_recheck_candidates and not mock and limit is None:
+                logger.info(
+                    "Re-checking %d high-volume track(s) that reported delta == 0 during initial pass...",
+                    len(stale_recheck_candidates),
+                )
+                for snap in stale_recheck_candidates:
+                    tid = snap["spotify_track_id"]
+                    cname = track_names.get(tid, tid)
+                    if max_delay > 0:
+                        sleep_fn(random.uniform(min_delay, max_delay))
+                    try:
+                        fresh_quote = fetch_track_with_failover(
+                            track_id=tid,
+                            providers=active_providers,
+                            max_retries=1,
+                            sleep_fn=sleep_fn,
+                        )
+                    except Exception as exc:  # noqa: BLE001
+                        logger.warning("End-of-run recheck skipped for %s (%s): %s", cname, tid, exc)
+                        continue
+
+                    prev_streams = previous_map.get(tid)
+                    fresh_delta = compute_daily_delta(
+                        fresh_quote.stream_count,
+                        prev_streams,
+                        below_threshold=fresh_quote.below_threshold,
+                    )
+                    if (
+                        not fresh_quote.below_threshold
+                        and fresh_quote.stream_count is not None
+                        and prev_streams is not None
+                        and fresh_quote.stream_count > prev_streams
+                    ):
+                        old_provider = snap.get("provider")
+                        if old_provider and old_provider in report.provider_summary:
+                            report.provider_summary[old_provider] = max(
+                                0, report.provider_summary[old_provider] - 1
+                            )
+                        report.provider_summary[fresh_quote.provider] = (
+                            report.provider_summary.get(fresh_quote.provider, 0) + 1
+                        )
+                        snap["stream_count"] = fresh_quote.stream_count
+                        snap["daily_delta"] = fresh_delta
+                        snap["provider"] = fresh_quote.provider
+                        snap["fetched_at"] = datetime.now(timezone.utc).isoformat()
+                        logger.info(
+                            "End-of-run recheck updated %s (%s): streams=%s, delta=%+d",
+                            cname,
+                            tid,
+                            fresh_quote.stream_count,
+                            fresh_delta,
+                        )
     finally:
         for provider in active_providers:
             provider.close()

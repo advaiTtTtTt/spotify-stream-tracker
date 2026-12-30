@@ -778,6 +778,71 @@ class TestSmartRetryAndNotifications(unittest.TestCase):
         self.assertEqual(res, {"telegram": True, "ntfy": True})
         self.assertNotIn("callmebot", res)
 
+    def test_partial_morning_canary_rollover_waits_and_recheck_catches_lagged_track(self) -> None:
+        tracks, prev = self._sample_catalog()
+        fake_db = FakeSupabaseClient(tracks=tracks, previous_streams=prev)
+
+        # Case 1: At 03:18 AM IST, only T1 moved (+200) while T2 and T3 remain 0 -> must wait as stale!
+        class PartialMorningProvider(StreamProvider):
+            name = "partial_morning"
+
+            def is_configured(self) -> bool:
+                return True
+
+            def fetch_track_streams(self, track_id: str) -> StreamQuote:
+                if track_id == "T1":
+                    return StreamQuote(399700, False, self.name)
+                prev_val = next(p["stream_count"] for p in prev if p["spotify_track_id"] == track_id)
+                return StreamQuote(prev_val, False, self.name)
+
+        ist_3am = datetime(2026, 12, 30, 3, 18, tzinfo=ZoneInfo("Asia/Kolkata"))
+        partial_report = run_daily_fetch(
+            target_date="2026-12-30",
+            smart_retry=True,
+            providers=[PartialMorningProvider()],
+            client=fake_db,  # type: ignore[arg-type]
+            sleep_fn=lambda _: None,
+            now_local=ist_3am,
+            notifier=lambda _: {},
+        )
+        self.assertEqual(partial_report.sync_status, "stale")
+        self.assertEqual(len(fake_db.upserted_snapshots), 0)
+
+        # Case 2: All 3 canary tracks moved, but T4 (97,600) lagged on 1st pass then updated on end-of-run recheck
+        class LaggedTrackProvider(StreamProvider):
+            name = "lagged_mock"
+
+            def __init__(self) -> None:
+                self.t4_calls = 0
+
+            def is_configured(self) -> bool:
+                return True
+
+            def fetch_track_streams(self, track_id: str) -> StreamQuote:
+                if track_id == "T4":
+                    self.t4_calls += 1
+                    # 1st pass: stale prev (97600); 2nd pass (end-of-run recheck): updated (98120)
+                    return StreamQuote(97600 if self.t4_calls == 1 else 98120, False, self.name)
+                prev_val = next(p["stream_count"] for p in prev if p["spotify_track_id"] == track_id)
+                return StreamQuote(prev_val + 250, False, self.name)
+
+        fresh_db = FakeSupabaseClient(tracks=tracks, previous_streams=prev)
+        lagged_prov = LaggedTrackProvider()
+        updated_report = run_daily_fetch(
+            target_date="2026-12-30",
+            smart_retry=True,
+            providers=[lagged_prov],
+            client=fresh_db,  # type: ignore[arg-type]
+            sleep_fn=lambda _: None,
+            now_local=datetime(2026, 12, 30, 5, 36, tzinfo=ZoneInfo("Asia/Kolkata")),
+            notifier=lambda _: {},
+        )
+        self.assertEqual(updated_report.sync_status, "updated")
+        self.assertEqual(lagged_prov.t4_calls, 2)
+        t4_snap = next(s for s in fresh_db.upserted_snapshots if s["spotify_track_id"] == "T4")
+        self.assertEqual(t4_snap["stream_count"], 98120)
+        self.assertEqual(t4_snap["daily_delta"], 520)
+
 
 class TestArtistAutoDiscovery(unittest.TestCase):
     def test_parse_artist_discography_and_album_tracks(self) -> None:
