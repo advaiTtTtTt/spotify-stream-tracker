@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 from scripts.artist_discovery import (
     DiscoveredRelease,
     discover_new_releases,
+    infer_track_language,
     parse_album_tracks_payload,
     parse_artist_discography_releases,
     select_candidate_releases_to_inspect,
@@ -32,11 +33,14 @@ from scripts.fetch_streams import (
 )
 from scripts.notify import (
     NotificationConfig,
+    compute_weekly_digest,
     detect_approaching_major_milestones,
     detect_major_milestone_hits,
     dispatch_notification,
+    format_failed_message,
     format_stale_message,
     format_updated_message,
+    format_weekly_digest_message,
     should_notify_stale,
 )
 from scripts.supabase_client import SupabaseRestClient
@@ -842,6 +846,88 @@ class TestSmartRetryAndNotifications(unittest.TestCase):
         t4_snap = next(s for s in fresh_db.upserted_snapshots if s["spotify_track_id"] == "T4")
         self.assertEqual(t4_snap["stream_count"], 98120)
         self.assertEqual(t4_snap["daily_delta"], 520)
+
+    def test_failed_run_dispatches_failure_alert_and_afternoon_majority_canary(self) -> None:
+        tracks, prev = self._sample_catalog()
+        fake_db = FakeSupabaseClient(tracks=tracks, previous_streams=prev)
+        sent: List[str] = []
+
+        class FailingProvider(StreamProvider):
+            name = "broken_provider"
+
+            def is_configured(self) -> bool:
+                return True
+
+            def fetch_track_streams(self, track_id: str) -> StreamQuote:
+                raise RuntimeError("Spotify blocked test request")
+
+        report = run_daily_fetch(
+            target_date="2026-12-30",
+            smart_retry=False,
+            providers=[FailingProvider()],
+            client=fake_db,  # type: ignore[arg-type]
+            sleep_fn=lambda _: None,
+            notifier=lambda msg: sent.append(msg) or {"telegram": True},
+        )
+        self.assertEqual(report.sync_status, "failed")
+        self.assertEqual(len(sent), 1)
+        self.assertIn("FAILED", sent[0])
+        self.assertIn("0/5 tracks succeeded", sent[0])
+
+        # Afternoon (13:35 IST): only 1/3 canary updated -> waits as stale; 2/3 -> proceeds
+        class AfternoonOneOfThreeProvider(StreamProvider):
+            name = "one_of_three"
+
+            def is_configured(self) -> bool:
+                return True
+
+            def fetch_track_streams(self, track_id: str) -> StreamQuote:
+                prev_val = next(p["stream_count"] for p in prev if p["spotify_track_id"] == track_id)
+                return StreamQuote(prev_val + (300 if track_id == "T1" else 0), False, self.name)
+
+        afternoon_db = FakeSupabaseClient(tracks=tracks, previous_streams=prev)
+        stale_1pm = run_daily_fetch(
+            target_date="2026-12-30",
+            smart_retry=True,
+            providers=[AfternoonOneOfThreeProvider()],
+            client=afternoon_db,  # type: ignore[arg-type]
+            sleep_fn=lambda _: None,
+            now_local=datetime(2026, 12, 30, 13, 35, tzinfo=ZoneInfo("Asia/Kolkata")),
+            notifier=lambda _: {},
+        )
+        self.assertEqual(stale_1pm.sync_status, "stale")
+
+    def test_weekly_digest_and_language_inference_and_pagination_tiebreaker(self) -> None:
+        tracks = [
+            {"spotify_track_id": "A", "song_name": "Swami A", "artist": "गुरू प्रसाद", "is_active": True},
+            {"spotify_track_id": "B", "song_name": "Swami B", "artist": "Swami Maun Lahari", "is_active": True},
+        ]
+        daily = [
+            {"spotify_track_id": "A", "recorded_date": "2026-12-20", "daily_delta": 100},
+            {"spotify_track_id": "A", "recorded_date": "2026-12-29", "daily_delta": 500},
+            {"spotify_track_id": "B", "recorded_date": "2026-12-18", "daily_delta": 200},
+            {"spotify_track_id": "B", "recorded_date": "2026-12-29", "daily_delta": 50},
+        ]
+        digest = compute_weekly_digest(tracks, daily, "2026-12-30")
+        self.assertEqual(digest["total_gain_7d"], 550)
+        self.assertEqual(digest["prior_gain_7d"], 300)
+        self.assertEqual(digest["artist_shares"][0][0], "Guru Prasad")
+        msg = format_weekly_digest_message(digest)
+        self.assertIn("Weekly Spotify Digest", msg)
+        self.assertIn("Guru Prasad: +500", msg)
+        self.assertIn("Swami B", msg)
+
+        self.assertEqual(infer_track_language("Jay Jay Durge (Gujarati)"), "gu")
+        self.assertEqual(infer_track_language("Ananya Bhakt (Hindi)"), "hi")
+        self.assertEqual(infer_track_language("स्वामी मौन लहरी"), "mr")
+
+        # Verify SupabaseRestClient appends tiebreaker id on daily_streams pagination
+        session = MagicMock()
+        session.get.return_value = FakeResponse(200, json_data=[])
+        client = SupabaseRestClient("https://example.supabase.co", "sb_secret_123", session=session)
+        client.select("daily_streams", order="recorded_date.desc")
+        called_params = session.get.call_args.kwargs["params"]
+        self.assertEqual(called_params["order"], "recorded_date.desc,id.desc")
 
 
 class TestArtistAutoDiscovery(unittest.TestCase):

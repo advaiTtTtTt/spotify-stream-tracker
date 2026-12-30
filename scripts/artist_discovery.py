@@ -179,6 +179,22 @@ def parse_artist_discography_releases(
     return releases, reported_total
 
 
+def infer_track_language(song_name: str, album_name: Optional[str] = None) -> str:
+    """Infer compact ISO-like language tag ('mr', 'hi', 'gu', 'bn', 'en') for a track."""
+    combined = f"{song_name} {album_name or ''}".lower()
+    if "(gujarati)" in combined or "(गुजराती)" in combined or re.search(r"[\u0A80-\u0AFF]", combined):
+        return "gu"
+    if "(bengali)" in combined or "(bangla)" in combined or re.search(r"[\u0980-\u09FF]", combined):
+        return "bn"
+    if "(marathi)" in combined or "(मराठी)" in combined:
+        return "mr"
+    if "(hindi)" in combined or "(हिंदी)" in combined:
+        return "hi"
+    if re.search(r"[\u0900-\u097F]", combined):
+        return "mr"
+    return "en"
+
+
 def parse_album_tracks_payload(
     payloads: Sequence[Dict[str, Any]],
     expected_album_id: str,
@@ -232,6 +248,7 @@ def parse_album_tracks_payload(
             tracks_by_id[track_id] = {
                 "spotify_track_id": track_id,
                 "song_name": song_name,
+                "language": infer_track_language(song_name, album_name),
                 "artist": ",".join(artist_names) or "Unknown Artist",
                 "album": album_name or song_name,
                 "album_date": album_date,

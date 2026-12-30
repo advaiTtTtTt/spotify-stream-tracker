@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Area,
   AreaChart,
   Bar,
   BarChart,
   CartesianGrid,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -12,13 +13,22 @@ import {
 } from "recharts";
 import {
   Calendar,
+  Clock,
   Disc3,
   ExternalLink,
+  Pencil,
   TrendingUp,
   Trophy,
   X,
+  Zap,
 } from "lucide-react";
-import { TimeRange, TrackAnalytics } from "../types/catalog";
+import {
+  CatalogEventRecord,
+  DataSourceMode,
+  TimeRange,
+  TrackAnalytics,
+  TrackRecord,
+} from "../types/catalog";
 import {
   filterSeriesByRange,
   formatCompactNumber,
@@ -28,9 +38,21 @@ import {
   formatShortDate,
   formatSigned,
 } from "../lib/analytics";
+import {
+  LANGUAGE_LABELS,
+  resolveTrackLanguage,
+  resolveTrackWorkFamily,
+} from "../data/catalogFamilies";
 
 interface TrackDetailModalProps {
   item: TrackAnalytics | null;
+  rawTrack?: TrackRecord | null;
+  events?: CatalogEventRecord[];
+  dataMode: DataSourceMode;
+  isAdminSignedIn: boolean;
+  loadedFullHistory: boolean;
+  onLoadTrackHistory?: (trackId: string) => Promise<void>;
+  onSaveTrackMetadata?: (updated: TrackRecord) => Promise<void>;
   onClose: () => void;
 }
 
@@ -38,17 +60,78 @@ const RANGES: TimeRange[] = ["7D", "30D", "90D", "ALL"];
 
 export const TrackDetailModal: React.FC<TrackDetailModalProps> = ({
   item,
+  rawTrack,
+  events = [],
+  dataMode,
+  isAdminSignedIn,
+  loadedFullHistory,
+  onLoadTrackHistory,
+  onSaveTrackMetadata,
   onClose,
 }) => {
   const [range, setRange] = useState<TimeRange>("30D");
+  const [editOpen, setEditOpen] = useState(false);
+  const [titleMrInput, setTitleMrInput] = useState("");
+  const [workIdInput, setWorkIdInput] = useState("");
+  const [langInput, setLangInput] = useState("");
+  const [savingMeta, setSavingMeta] = useState(false);
+  const [metaMsg, setMetaMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!item) return;
+    setEditOpen(false);
+    setMetaMsg(null);
+    const source = rawTrack ?? item.track;
+    setTitleMrInput(source.title_mr ?? "");
+    setWorkIdInput(source.work_id ?? resolveTrackWorkFamily(source)?.workId ?? "");
+    setLangInput(source.language ?? resolveTrackLanguage(source));
+
+    if (!loadedFullHistory && onLoadTrackHistory) {
+      void onLoadTrackHistory(item.track.spotify_track_id);
+    }
+  }, [item?.track.spotify_track_id, rawTrack, loadedFullHistory, onLoadTrackHistory]);
 
   const filteredHistory = useMemo(
     () => (item ? filterSeriesByRange(item.history, range) : []),
     [item, range]
   );
 
+  const visiblePinDates = useMemo(() => {
+    if (!item || filteredHistory.length === 0) return [];
+    const dates = new Set(filteredHistory.map((p) => p.recorded_date));
+    return events.filter(
+      (e) =>
+        dates.has(e.event_date) &&
+        (!e.spotify_track_id || e.spotify_track_id === item.track.spotify_track_id)
+    );
+  }, [item, events, filteredHistory]);
+
   if (!item) return null;
   const { track } = item;
+  const langCode = resolveTrackLanguage(rawTrack ?? track);
+  const family = resolveTrackWorkFamily(rawTrack ?? track);
+  const canEditMeta = dataMode === "demo" || isAdminSignedIn;
+
+  const handleSaveMeta = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onSaveTrackMetadata || !rawTrack) return;
+    setSavingMeta(true);
+    setMetaMsg(null);
+    try {
+      await onSaveTrackMetadata({
+        ...rawTrack,
+        title_mr: titleMrInput.trim() || null,
+        work_id: workIdInput.trim() || null,
+        language: langInput.trim().toLowerCase() || null,
+      });
+      setMetaMsg("Saved track metadata.");
+      setEditOpen(false);
+    } catch (err) {
+      setMetaMsg(err instanceof Error ? err.message : "Failed to save metadata.");
+    } finally {
+      setSavingMeta(false);
+    }
+  };
 
   return (
     <div
@@ -110,10 +193,45 @@ export const TrackDetailModal: React.FC<TrackDetailModalProps> = ({
                   Seed Popularity: {track.initial_popularity}
                 </span>
               )}
+              <span className="rounded-lg bg-white/5 px-2.5 py-1 uppercase">
+                Lang: {LANGUAGE_LABELS[langCode] ?? langCode}
+              </span>
+              {family && (
+                <span className="rounded-lg bg-white/5 px-2.5 py-1 font-mono">
+                  Family: {family.workId}
+                </span>
+              )}
+              {item.anomalyKind === "spike" && (
+                <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 px-2.5 py-1 font-semibold text-[#1ED760]">
+                  <Zap className="h-3 w-3" />
+                  Spike {item.anomalyRatio}x (vs 14D med {item.median14d}/d)
+                </span>
+              )}
+              {item.anomalyKind === "lag" && (
+                <span className="inline-flex items-center gap-1 rounded-lg bg-amber-500/15 px-2.5 py-1 font-semibold text-amber-300">
+                  <Clock className="h-3 w-3" />
+                  Possible Lag (+0 vs ~{item.median14d}/d med)
+                </span>
+              )}
+              {item.anomalyKind === "catchup" && (
+                <span className="inline-flex items-center gap-1 rounded-lg bg-sky-500/15 px-2.5 py-1 font-semibold text-sky-300">
+                  Catch-up Day ({item.anomalyRatio}x vs 14D med)
+                </span>
+              )}
             </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
+            {canEditMeta && onSaveTrackMetadata && rawTrack && (
+              <button
+                type="button"
+                onClick={() => setEditOpen((prev) => !prev)}
+                className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-[#111724] px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-white/20 hover:text-white"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                <span>Edit Meta</span>
+              </button>
+            )}
             <a
               href={`https://open.spotify.com/track/${track.spotify_track_id}`}
               target="_blank"
@@ -133,6 +251,66 @@ export const TrackDetailModal: React.FC<TrackDetailModalProps> = ({
             </button>
           </div>
         </div>
+
+        {editOpen && (
+          <form
+            onSubmit={handleSaveMeta}
+            className="mt-4 grid grid-cols-1 gap-3 rounded-xl border border-white/10 bg-[#111724] p-4 sm:grid-cols-4"
+          >
+            <div className="sm:col-span-2">
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Marathi Title (title_mr)
+              </label>
+              <input
+                type="text"
+                value={titleMrInput}
+                onChange={(e) => setTitleMrInput(e.target.value)}
+                placeholder="स्वामी..."
+                className="mt-1 w-full rounded-lg border border-white/10 bg-[#07090E] px-2.5 py-1.5 text-xs text-white outline-none focus:border-emerald-500/50"
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Work Family ID
+              </label>
+              <input
+                type="text"
+                value={workIdInput}
+                onChange={(e) => setWorkIdInput(e.target.value)}
+                placeholder="swami-maun-lahari"
+                className="mt-1 w-full rounded-lg border border-white/10 bg-[#07090E] px-2.5 py-1.5 font-mono text-xs text-white outline-none focus:border-emerald-500/50"
+              />
+            </div>
+            <div className="flex flex-col justify-between gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  Language
+                </label>
+                <select
+                  value={langInput}
+                  onChange={(e) => setLangInput(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-white/10 bg-[#07090E] px-2 py-1.5 text-xs text-white outline-none focus:border-emerald-500/50"
+                >
+                  <option value="mr">Marathi (mr)</option>
+                  <option value="hi">Hindi (hi)</option>
+                  <option value="gu">Gujarati (gu)</option>
+                  <option value="bn">Bengali (bn)</option>
+                  <option value="en">English (en)</option>
+                </select>
+              </div>
+              <button
+                type="submit"
+                disabled={savingMeta}
+                className="rounded-lg bg-[#1ED760] px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+              >
+                {savingMeta ? "Saving..." : "Save"}
+              </button>
+            </div>
+            {metaMsg && (
+              <div className="sm:col-span-4 text-xs text-emerald-300">{metaMsg}</div>
+            )}
+          </form>
+        )}
 
         {/* Summary Metric Cards */}
         <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -187,7 +365,9 @@ export const TrackDetailModal: React.FC<TrackDetailModalProps> = ({
             <div className="mt-1.5 text-xl font-bold text-white tabular-nums">
               +{item.velocity30d}/day
             </div>
-            <div className="mt-0.5 text-xs text-slate-400">30-day average</div>
+            <div className="mt-0.5 text-xs text-slate-400 tabular-nums">
+              14D med: {item.median14d > 0 ? `+${item.median14d}/d` : "—"}
+            </div>
           </div>
         </div>
 
@@ -298,6 +478,14 @@ export const TrackDetailModal: React.FC<TrackDetailModalProps> = ({
                         "Streams",
                       ]}
                     />
+                    {visiblePinDates.map((evt, idx) => (
+                      <ReferenceLine
+                        key={evt.id ?? `${evt.event_date}-${idx}`}
+                        x={evt.event_date}
+                        stroke="#F59E0B"
+                        strokeDasharray="3 3"
+                      />
+                    ))}
                     <Area
                       type="monotone"
                       dataKey="stream_count"
@@ -349,6 +537,14 @@ export const TrackDetailModal: React.FC<TrackDetailModalProps> = ({
                         "Daily Gain",
                       ]}
                     />
+                    {visiblePinDates.map((evt, idx) => (
+                      <ReferenceLine
+                        key={evt.id ?? `${evt.event_date}-${idx}`}
+                        x={evt.event_date}
+                        stroke="#F59E0B"
+                        strokeDasharray="3 3"
+                      />
+                    ))}
                     <Bar
                       dataKey="daily_delta"
                       fill="#38BDF8"

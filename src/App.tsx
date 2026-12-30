@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertCircle, Info } from "lucide-react";
+import { AlertCircle, BarChart3, Info, LayoutDashboard } from "lucide-react";
 import { buildDemoDataset } from "./lib/demoData";
-import { computeCatalogAnalytics } from "./lib/analytics";
+import {
+  computeCatalogAnalytics,
+  computeReleaseCohorts,
+  computeVersionFamilies,
+  computeWeeklyDigestSummary,
+} from "./lib/analytics";
 import { exportFullHistoryCsv, exportLeaderboardCsv } from "./lib/csv";
 import {
   applyDisplayLanguage,
@@ -14,7 +19,11 @@ import {
   syncDashboardUrlState,
 } from "./lib/urlState";
 import {
+  createCatalogEventInSupabase,
+  deleteCatalogEventInSupabase,
   fetchAllCatalogData,
+  fetchAllDailyStreams,
+  fetchTrackFullHistory,
   getAdminSession,
   isSupabaseConfigured,
   signInAdmin,
@@ -22,7 +31,10 @@ import {
   upsertTracksInSupabase,
 } from "./lib/supabase";
 import {
+  CatalogEventRecord,
+  CatalogSeriesPoint,
   DailyStreamRecord,
+  DashboardTab,
   DataSourceMode,
   DisplayLanguage,
   FetchLogRecord,
@@ -31,13 +43,11 @@ import {
   TrackRecord,
 } from "./types/catalog";
 import { Header } from "./components/Header";
-import { MilestoneCelebrationBanner } from "./components/MilestoneCelebrationBanner";
 import {
   getRecentUploadKey,
   loadSeenUploadKeys,
-  NewUploadsBanner,
   saveSeenUploadKeys,
-} from "./components/NewUploadsBanner";
+} from "./components/NotificationPanel";
 import { KpiCards } from "./components/KpiCards";
 import { CatalogGrowthChart } from "./components/CatalogGrowthChart";
 import { MilestoneTracker } from "./components/MilestoneTracker";
@@ -52,26 +62,47 @@ import { TrackDetailModal } from "./components/TrackDetailModal";
 import { TrackManagementModal } from "./components/TrackManagementModal";
 import { SyncLogsModal } from "./components/SyncLogsModal";
 import { SetupGuideModal } from "./components/SetupGuideModal";
+import { EventPinModal } from "./components/EventPinModal";
+import { ComparisonsTab } from "./components/ComparisonsTab";
 
 const DEMO_STORAGE_KEY = "spotify_tracker_demo_tracks_v1";
+const DEMO_EVENTS_STORAGE_KEY = "spotify_tracker_demo_events_v1";
 
 function loadDemoWithLocalEdits(): {
   tracks: TrackRecord[];
   streams: DailyStreamRecord[];
   fetchLogs: FetchLogRecord[];
+  events: CatalogEventRecord[];
 } {
   const base = buildDemoDataset();
+  let tracks = base.tracks;
+  let events = base.events;
+
   try {
     const saved = localStorage.getItem(DEMO_STORAGE_KEY);
-    if (!saved) return base;
-    const customTracks = JSON.parse(saved) as TrackRecord[];
-    if (Array.isArray(customTracks) && customTracks.length > 0) {
-      return { ...base, tracks: customTracks };
+    if (saved) {
+      const customTracks = JSON.parse(saved) as TrackRecord[];
+      if (Array.isArray(customTracks) && customTracks.length > 0) {
+        tracks = customTracks;
+      }
     }
   } catch {
     // Ignore corrupt localStorage entries
   }
-  return base;
+
+  try {
+    const savedEvents = localStorage.getItem(DEMO_EVENTS_STORAGE_KEY);
+    if (savedEvents) {
+      const customEvents = JSON.parse(savedEvents) as CatalogEventRecord[];
+      if (Array.isArray(customEvents)) {
+        events = customEvents;
+      }
+    }
+  } catch {
+    // Ignore corrupt localStorage entries
+  }
+
+  return { ...base, tracks, events };
 }
 
 export function App() {
@@ -83,6 +114,12 @@ export function App() {
   const [tracks, setTracks] = useState<TrackRecord[]>([]);
   const [streams, setStreams] = useState<DailyStreamRecord[]>([]);
   const [fetchLogs, setFetchLogs] = useState<FetchLogRecord[]>([]);
+  const [events, setEvents] = useState<CatalogEventRecord[]>([]);
+  const [precomputedSeries, setPrecomputedSeries] = useState<
+    CatalogSeriesPoint[] | undefined
+  >(undefined);
+  const [loadedFullHistory, setLoadedFullHistory] = useState(true);
+  const [loadingFullHistory, setLoadingFullHistory] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -90,7 +127,8 @@ export function App() {
   const [isAdminSignedIn, setIsAdminSignedIn] = useState(false);
   const [adminEmail, setAdminEmail] = useState<string | null>(null);
 
-  // Display language (EN / MR) & URL-synced leaderboard filter/sort state
+  // Active tab, display language (EN / MR) & URL-synced leaderboard filter/sort state
+  const [activeTab, setActiveTab] = useState<DashboardTab>(initialUrlState.tab);
   const [displayLanguage, setDisplayLanguage] = useState<DisplayLanguage>(
     initialUrlState.displayLanguage
   );
@@ -114,6 +152,7 @@ export function App() {
     loadSeenUploadKeys()
   );
   const [manageOpen, setManageOpen] = useState(false);
+  const [pinModalOpen, setPinModalOpen] = useState(false);
   const [logsOpen, setLogsOpen] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
 
@@ -124,6 +163,9 @@ export function App() {
       setTracks(demo.tracks);
       setStreams(demo.streams);
       setFetchLogs(demo.fetchLogs);
+      setEvents(demo.events);
+      setPrecomputedSeries(undefined);
+      setLoadedFullHistory(true);
       return;
     }
 
@@ -133,6 +175,9 @@ export function App() {
       setTracks(payload.tracks);
       setStreams(payload.streams);
       setFetchLogs(payload.fetchLogs);
+      setEvents(payload.events);
+      setPrecomputedSeries(payload.precomputedSeries);
+      setLoadedFullHistory(payload.loadedFullHistory);
     } catch (err) {
       setErrorMsg(
         err instanceof Error
@@ -158,6 +203,7 @@ export function App() {
 
   useEffect(() => {
     syncDashboardUrlState({
+      tab: activeTab,
       searchQuery,
       activeFilter,
       tierFilter,
@@ -167,6 +213,7 @@ export function App() {
       selectedTrackId,
     });
   }, [
+    activeTab,
     searchQuery,
     activeFilter,
     tierFilter,
@@ -191,23 +238,40 @@ export function App() {
   );
 
   const analytics = useMemo(
-    () => computeCatalogAnalytics(localizedTracks, streams),
-    [localizedTracks, streams]
-  );
-
-  const unseenRecentUploads = useMemo(
     () =>
-      analytics.recentUploads.filter(
-        (evt) => !seenUploadKeys.has(getRecentUploadKey(evt))
+      computeCatalogAnalytics(
+        localizedTracks,
+        streams,
+        new Date(),
+        precomputedSeries
       ),
-    [analytics.recentUploads, seenUploadKeys]
+    [localizedTracks, streams, precomputedSeries]
   );
 
-  const handleMarkUploadsSeen = useCallback((events: RecentUploadEvent[]) => {
-    if (events.length === 0) return;
+  const versionFamilies = useMemo(
+    () => computeVersionFamilies(analytics.trackAnalytics),
+    [analytics.trackAnalytics]
+  );
+
+  const weeklyDigest = useMemo(
+    () =>
+      computeWeeklyDigestSummary(
+        analytics.trackAnalytics,
+        analytics.summary.latestSyncDate
+      ),
+    [analytics.trackAnalytics, analytics.summary.latestSyncDate]
+  );
+
+  const releaseCohorts = useMemo(
+    () => computeReleaseCohorts(analytics.trackAnalytics, 32),
+    [analytics.trackAnalytics]
+  );
+
+  const handleMarkUploadsSeen = useCallback((recentEvents: RecentUploadEvent[]) => {
+    if (recentEvents.length === 0) return;
     setSeenUploadKeys((prev) => {
       const next = new Set(prev);
-      for (const evt of events) {
+      for (const evt of recentEvents) {
         next.add(getRecentUploadKey(evt));
       }
       saveSeenUploadKeys(next);
@@ -227,6 +291,50 @@ export function App() {
     },
     [analytics.recentUploads, handleMarkUploadsSeen]
   );
+
+  const handleLoadTrackHistory = useCallback(
+    async (trackId: string) => {
+      if (dataMode !== "supabase" || loadedFullHistory) return;
+      try {
+        const trackRows = await fetchTrackFullHistory(trackId);
+        setStreams((prev) => {
+          const withoutTrack = prev.filter((r) => r.spotify_track_id !== trackId);
+          return [...withoutTrack, ...trackRows];
+        });
+      } catch {
+        // Keep existing partial window if network hiccups
+      }
+    },
+    [dataMode, loadedFullHistory]
+  );
+
+  const handleLoadFullHistory = useCallback(async () => {
+    if (dataMode !== "supabase" || loadedFullHistory || loadingFullHistory) return;
+    setLoadingFullHistory(true);
+    try {
+      const fullRows = await fetchAllDailyStreams();
+      setStreams(fullRows);
+      setLoadedFullHistory(true);
+    } finally {
+      setLoadingFullHistory(false);
+    }
+  }, [dataMode, loadedFullHistory, loadingFullHistory]);
+
+  const handleExportFullHistory = useCallback(async () => {
+    if (dataMode === "supabase" && !loadedFullHistory) {
+      setLoadingFullHistory(true);
+      try {
+        const fullRows = await fetchAllDailyStreams();
+        setStreams(fullRows);
+        setLoadedFullHistory(true);
+        exportFullHistoryCsv(localizedTracks, fullRows);
+      } finally {
+        setLoadingFullHistory(false);
+      }
+      return;
+    }
+    exportFullHistoryCsv(localizedTracks, streams);
+  }, [dataMode, loadedFullHistory, localizedTracks, streams]);
 
   const filteredAndSortedRows = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -316,6 +424,14 @@ export function App() {
     [analytics.trackAnalytics, selectedTrackId]
   );
 
+  const selectedRawTrack = useMemo(
+    () =>
+      selectedTrackId
+        ? tracks.find((t) => t.spotify_track_id === selectedTrackId) ?? null
+        : null,
+    [tracks, selectedTrackId]
+  );
+
   const handleAddOrUpsertTracks = async (incoming: TrackRecord[]) => {
     if (dataMode === "supabase") {
       await upsertTracksInSupabase(incoming);
@@ -332,6 +448,42 @@ export function App() {
       const merged = Array.from(byId.values());
       localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(merged));
       return merged;
+    });
+  };
+
+  const handleCreateEvent = async (
+    evt: Omit<CatalogEventRecord, "id" | "created_at">
+  ) => {
+    if (dataMode === "supabase") {
+      const saved = await createCatalogEventInSupabase(evt);
+      setEvents((prev) =>
+        [saved, ...prev].sort((a, b) => b.event_date.localeCompare(a.event_date))
+      );
+      return;
+    }
+
+    setEvents((prev) => {
+      const nextId =
+        prev.reduce((maxId, item) => Math.max(maxId, item.id ?? 0), 0) + 1;
+      const next = [{ ...evt, id: nextId }, ...prev].sort((a, b) =>
+        b.event_date.localeCompare(a.event_date)
+      );
+      localStorage.setItem(DEMO_EVENTS_STORAGE_KEY, JSON.stringify(next));
+      return next;
+    });
+  };
+
+  const handleDeleteEvent = async (eventId: number) => {
+    if (dataMode === "supabase") {
+      await deleteCatalogEventInSupabase(eventId);
+      setEvents((prev) => prev.filter((e) => e.id !== eventId));
+      return;
+    }
+
+    setEvents((prev) => {
+      const next = prev.filter((e) => e.id !== eventId);
+      localStorage.setItem(DEMO_EVENTS_STORAGE_KEY, JSON.stringify(next));
+      return next;
     });
   };
 
@@ -362,29 +514,31 @@ export function App() {
         displayLanguage={displayLanguage}
         onChangeDisplayLanguage={handleChangeDisplayLanguage}
         latestLog={latestLog}
+        todayMajorCrossings={analytics.todayMajorCrossings}
         approachingMajorMilestones={analytics.approachingMajorMilestones}
         recentUploads={analytics.recentUploads}
         seenUploadKeys={seenUploadKeys}
+        trackAnalytics={analytics.trackAnalytics}
         onMarkUploadsSeen={handleMarkUploadsSeen}
         onSelectTrack={handleSelectTrack}
-        loading={loading}
+        loading={loading || loadingFullHistory}
         onRefresh={() => void loadData(dataMode)}
         onOpenManageTracks={() => setManageOpen(true)}
         onOpenSyncLogs={() => setLogsOpen(true)}
         onOpenSetupGuide={() => setSetupOpen(true)}
         onExportLeaderboard={() => exportLeaderboardCsv(filteredAndSortedRows)}
-        onExportFullHistory={() => exportFullHistoryCsv(localizedTracks, streams)}
+        onExportFullHistory={() => void handleExportFullHistory()}
       />
 
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8">
-        {/* Contextual Info / Error Banner */}
+      <main className="mx-auto max-w-7xl space-y-5 px-4 py-5 sm:px-6 lg:px-8">
+        {/* Top Mode / Error Strip (minimal) */}
         {dataMode === "demo" && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-500/25 bg-sky-500/10 px-4 py-2.5 text-xs text-sky-200">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-500/25 bg-sky-500/10 px-4 py-2 text-xs text-sky-200">
             <div className="flex items-center gap-2">
               <Info className="h-4 w-4 shrink-0 text-sky-400" />
               <span>
-                <strong>Local Preview Mode:</strong> Displaying deterministic 90-day analytics for all{" "}
-                <strong>{localizedTracks.length} unique tracks</strong> in your catalog seed.
+                <strong>Local Preview Mode:</strong> Deterministic 90-day analytics for{" "}
+                <strong>{localizedTracks.length} unique tracks</strong>.
               </span>
             </div>
             <button
@@ -413,60 +567,115 @@ export function App() {
           </div>
         )}
 
-        {/* Notification Banner for Recently Uploaded/Discovered Tracks */}
-        <NewUploadsBanner
-          unseenUploads={unseenRecentUploads}
-          onSelectTrack={handleSelectTrack}
-          onDismissAll={handleMarkUploadsSeen}
-        />
+        {/* Primary View Tabs (Overview vs Comparisons) */}
+        <div className="flex items-center justify-between gap-3">
+          <div
+            className="inline-flex rounded-xl border border-white/10 bg-[#0D121C] p-1"
+            role="tablist"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "overview"}
+              onClick={() => setActiveTab("overview")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                activeTab === "overview"
+                  ? "bg-[#1ED760] text-slate-950"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <LayoutDashboard className="h-3.5 w-3.5" />
+              <span>Overview</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === "comparisons"}
+              onClick={() => setActiveTab("comparisons")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                activeTab === "comparisons"
+                  ? "bg-[#1ED760] text-slate-950"
+                  : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <BarChart3 className="h-3.5 w-3.5" />
+              <span>Comparisons</span>
+            </button>
+          </div>
 
-        {/* Celebratory Hero Banner for 100K–1M Milestones Crossed Today */}
-        <MilestoneCelebrationBanner
-          crossings={analytics.todayMajorCrossings}
-          onSelectTrack={handleSelectTrack}
-        />
+          <span className="hidden text-xs text-slate-500 sm:inline">
+            {activeTab === "overview"
+              ? "Daily KPIs, chart pins & top performers"
+              : "First 7/30D cohorts, version families & weekly digest"}
+          </span>
+        </div>
 
-        {/* Top KPI Cards */}
-        <KpiCards
-          summary={analytics.summary}
-          latestLog={latestLog}
-          onOpenSyncLogs={() => setLogsOpen(true)}
-        />
+        {activeTab === "overview" ? (
+          <>
+            {/* 1. Top KPI Cards — Today's total & gain immediately visible */}
+            <KpiCards
+              summary={analytics.summary}
+              latestLog={latestLog}
+              onOpenSyncLogs={() => setLogsOpen(true)}
+            />
 
-        {/* Sortable Track Leaderboard (Immediately visible below KPIs) */}
-        <TrackLeaderboard
-          rows={filteredAndSortedRows}
-          totalCatalogCount={localizedTracks.length}
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          activeFilter={activeFilter}
-          onActiveFilterChange={setActiveFilter}
-          tierFilter={tierFilter}
-          onTierFilterChange={setTierFilter}
-          sortKey={sortKey}
-          sortDirection={sortDirection}
-          onSortChange={handleSortChange}
-          onToggleSortDirection={handleToggleSortDirection}
-          onResetFilters={handleResetFilters}
-          hasCustomFilters={hasCustomFilters}
-          recentUploadIds={analytics.recentUploadIds}
-          onSelectTrack={handleSelectTrack}
-        />
+            {/* 2. Catalog Growth Chart with Event Pins */}
+            <CatalogGrowthChart
+              series={analytics.summary.dailySeries}
+              events={events}
+              onOpenPinModal={() => setPinModalOpen(true)}
+            />
 
-        {/* Catalog Growth Chart (Below Leaderboard) */}
-        <CatalogGrowthChart series={analytics.summary.dailySeries} />
+            {/* 3. Top-10 Default Leaderboard (expandable to all tracks) */}
+            <TrackLeaderboard
+              rows={filteredAndSortedRows}
+              totalCatalogCount={localizedTracks.length}
+              searchQuery={searchQuery}
+              onSearchChange={setSearchQuery}
+              activeFilter={activeFilter}
+              onActiveFilterChange={setActiveFilter}
+              tierFilter={tierFilter}
+              onTierFilterChange={setTierFilter}
+              sortKey={sortKey}
+              sortDirection={sortDirection}
+              onSortChange={handleSortChange}
+              onToggleSortDirection={handleToggleSortDirection}
+              onResetFilters={handleResetFilters}
+              hasCustomFilters={hasCustomFilters}
+              recentUploadIds={analytics.recentUploadIds}
+              onSelectTrack={handleSelectTrack}
+            />
 
-        {/* Milestone Tracker & Alerts (Below Chart) */}
-        <MilestoneTracker
-          recentCrossings={analytics.recentCrossings}
-          approachingMilestones={analytics.approachingMilestones}
-          onSelectTrack={handleSelectTrack}
-        />
+            {/* 4. Milestone Tracker & Alerts */}
+            <MilestoneTracker
+              recentCrossings={analytics.recentCrossings}
+              approachingMilestones={analytics.approachingMilestones}
+              onSelectTrack={handleSelectTrack}
+            />
+          </>
+        ) : (
+          <ComparisonsTab
+            releaseCohorts={releaseCohorts}
+            versionFamilies={versionFamilies}
+            weeklyDigest={weeklyDigest}
+            loadedFullHistory={loadedFullHistory}
+            loadingFullHistory={loadingFullHistory}
+            onLoadFullHistory={handleLoadFullHistory}
+            onSelectTrack={handleSelectTrack}
+          />
+        )}
       </main>
 
       {/* Modals */}
       <TrackDetailModal
         item={selectedTrackItem}
+        rawTrack={selectedRawTrack}
+        events={events}
+        dataMode={dataMode}
+        isAdminSignedIn={isAdminSignedIn}
+        loadedFullHistory={loadedFullHistory}
+        onLoadTrackHistory={handleLoadTrackHistory}
+        onSaveTrackMetadata={(updated) => handleAddOrUpsertTracks([updated])}
         onClose={() => setSelectedTrackId(null)}
       />
 
@@ -479,6 +688,18 @@ export function App() {
         onAdminSignIn={handleAdminSignIn}
         onAdminSignOut={handleAdminSignOut}
         onAddOrUpsertTracks={handleAddOrUpsertTracks}
+      />
+
+      <EventPinModal
+        open={pinModalOpen}
+        onClose={() => setPinModalOpen(false)}
+        dataMode={dataMode}
+        isAdminSignedIn={isAdminSignedIn}
+        events={events}
+        tracks={analytics.trackAnalytics}
+        onCreateEvent={handleCreateEvent}
+        onDeleteEvent={handleDeleteEvent}
+        onOpenManageAuth={() => setManageOpen(true)}
       />
 
       <SyncLogsModal

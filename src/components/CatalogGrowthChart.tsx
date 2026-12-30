@@ -5,15 +5,18 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import { BarChart3, LineChart } from "lucide-react";
+import { BarChart3, Flag, LineChart, Plus } from "lucide-react";
 import {
+  CatalogEventRecord,
   CatalogSeriesPoint,
   ChartMetricMode,
+  EventCategory,
   TimeRange,
 } from "../types/catalog";
 import {
@@ -24,15 +27,28 @@ import {
   formatShortDate,
   formatSigned,
 } from "../lib/analytics";
+import { getCategoryStyle } from "./EventPinModal";
 
 interface CatalogGrowthChartProps {
   series: CatalogSeriesPoint[];
+  events?: CatalogEventRecord[];
+  onOpenPinModal?: () => void;
 }
+
+const PIN_STROKE: Record<EventCategory, string> = {
+  playlist: "#1ED760",
+  video: "#38BDF8",
+  festival: "#F59E0B",
+  release: "#A78BFA",
+  other: "#94A3B8",
+};
 
 const RANGES: TimeRange[] = ["7D", "30D", "90D", "ALL"];
 
 export const CatalogGrowthChart: React.FC<CatalogGrowthChartProps> = ({
   series,
+  events = [],
+  onOpenPinModal,
 }) => {
   const [range, setRange] = useState<TimeRange>("30D");
   const [metricMode, setMetricMode] = useState<ChartMetricMode>("cumulative");
@@ -41,6 +57,22 @@ export const CatalogGrowthChart: React.FC<CatalogGrowthChartProps> = ({
     () => filterSeriesByRange(series, range),
     [series, range]
   );
+
+  const visibleEvents = useMemo(() => {
+    if (filtered.length === 0 || events.length === 0) return [];
+    const visibleDates = new Set(filtered.map((p) => p.date));
+    return events.filter((e) => visibleDates.has(e.event_date));
+  }, [events, filtered]);
+
+  const eventsByDate = useMemo(() => {
+    const map = new Map<string, CatalogEventRecord[]>();
+    for (const evt of visibleEvents) {
+      const arr = map.get(evt.event_date) ?? [];
+      arr.push(evt);
+      map.set(evt.event_date, arr);
+    }
+    return map;
+  }, [visibleEvents]);
 
   const periodDelta = useMemo(() => {
     if (filtered.length === 0) return 0;
@@ -112,6 +144,19 @@ export const CatalogGrowthChart: React.FC<CatalogGrowthChartProps> = ({
               </button>
             ))}
           </div>
+
+          {onOpenPinModal && (
+            <button
+              type="button"
+              onClick={onOpenPinModal}
+              className="inline-flex items-center gap-1 rounded-xl border border-white/10 bg-[#07090E] px-2.5 py-1.5 text-xs font-medium text-slate-300 transition hover:border-amber-400/40 hover:text-amber-200"
+              title="Pin playlist adds, YouTube releases, or festivals onto the chart"
+            >
+              <Flag className="h-3.5 w-3.5 text-amber-400" />
+              <span className="hidden sm:inline">Pin Event</span>
+              <Plus className="h-3 w-3 opacity-70" />
+            </button>
+          )}
         </div>
       </div>
 
@@ -183,11 +228,28 @@ export const CatalogGrowthChart: React.FC<CatalogGrowthChartProps> = ({
                             <span className="text-slate-400">Reporting Tracks:</span>
                             <span className="text-slate-300">{point.tracksReporting}</span>
                           </div>
+                          {(eventsByDate.get(point.date) ?? []).map((evt, idx) => (
+                            <div
+                              key={evt.id ?? idx}
+                              className="mt-1 border-t border-white/10 pt-1 text-[11px] text-amber-300"
+                            >
+                              📌 [{evt.category}] {evt.title}
+                            </div>
+                          ))}
                         </div>
                       </div>
                     );
                   }}
                 />
+                {visibleEvents.map((evt, idx) => (
+                  <ReferenceLine
+                    key={evt.id ?? `${evt.event_date}-${idx}`}
+                    x={evt.event_date}
+                    stroke={PIN_STROKE[evt.category] ?? "#F59E0B"}
+                    strokeDasharray="4 4"
+                    strokeOpacity={0.75}
+                  />
+                ))}
                 <Area
                   type="monotone"
                   dataKey="totalStreams"
@@ -243,11 +305,28 @@ export const CatalogGrowthChart: React.FC<CatalogGrowthChartProps> = ({
                               {formatNumber(point.totalStreams)}
                             </span>
                           </div>
+                          {(eventsByDate.get(point.date) ?? []).map((evt, idx) => (
+                            <div
+                              key={evt.id ?? idx}
+                              className="mt-1 border-t border-white/10 pt-1 text-[11px] text-amber-300"
+                            >
+                              📌 [{evt.category}] {evt.title}
+                            </div>
+                          ))}
                         </div>
                       </div>
                     );
                   }}
                 />
+                {visibleEvents.map((evt, idx) => (
+                  <ReferenceLine
+                    key={evt.id ?? `${evt.event_date}-${idx}`}
+                    x={evt.event_date}
+                    stroke={PIN_STROKE[evt.category] ?? "#F59E0B"}
+                    strokeDasharray="4 4"
+                    strokeOpacity={0.75}
+                  />
+                ))}
                 <Bar
                   dataKey="dailyNewStreams"
                   fill="#38BDF8"
@@ -259,6 +338,27 @@ export const CatalogGrowthChart: React.FC<CatalogGrowthChartProps> = ({
           </ResponsiveContainer>
         )}
       </div>
+
+      {visibleEvents.length > 0 && (
+        <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-white/5 pt-3">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+            Pinned Events:
+          </span>
+          {visibleEvents.map((evt, idx) => (
+            <button
+              key={evt.id ?? `${evt.event_date}-${idx}`}
+              type="button"
+              onClick={onOpenPinModal}
+              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-medium transition hover:opacity-85 ${getCategoryStyle(
+                evt.category
+              )}`}
+            >
+              <span className="tabular-nums">{formatShortDate(evt.event_date)}:</span>
+              <span>{evt.title}</span>
+            </button>
+          ))}
+        </div>
+      )}
     </section>
   );
 };

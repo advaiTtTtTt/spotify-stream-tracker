@@ -14,10 +14,11 @@ import {
   DataSourceMode,
   DisplayLanguage,
   FetchLogRecord,
+  MilestoneCrossingEvent,
   RecentUploadEvent,
+  TrackAnalytics,
 } from "../types/catalog";
-import { MilestoneAlertPill } from "./MilestoneAlertPill";
-import { NewUploadsPill } from "./NewUploadsPill";
+import { NotificationPanel } from "./NotificationPanel";
 
 interface HeaderProps {
   totalTracks: number;
@@ -28,9 +29,11 @@ interface HeaderProps {
   displayLanguage: DisplayLanguage;
   onChangeDisplayLanguage: (lang: DisplayLanguage) => void;
   latestLog: FetchLogRecord | null;
+  todayMajorCrossings: MilestoneCrossingEvent[];
   approachingMajorMilestones: ApproachingMilestoneEvent[];
   recentUploads: RecentUploadEvent[];
   seenUploadKeys: Set<string>;
+  trackAnalytics: TrackAnalytics[];
   onMarkUploadsSeen: (events: RecentUploadEvent[]) => void;
   onSelectTrack: (trackId: string) => void;
   loading: boolean;
@@ -51,9 +54,11 @@ export const Header: React.FC<HeaderProps> = ({
   displayLanguage,
   onChangeDisplayLanguage,
   latestLog,
+  todayMajorCrossings,
   approachingMajorMilestones,
   recentUploads,
   seenUploadKeys,
+  trackAnalytics,
   onMarkUploadsSeen,
   onSelectTrack,
   loading,
@@ -244,16 +249,17 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           </div>
 
-          {/* Top-right New Uploads & 100K+ Milestone Notification Pills */}
-          <NewUploadsPill
-            uploads={recentUploads}
-            seenKeys={seenUploadKeys}
+          {/* Unified Notification Panel */}
+          <NotificationPanel
+            latestLog={latestLog}
+            todayMajorCrossings={todayMajorCrossings}
+            approachingMajorMilestones={approachingMajorMilestones}
+            recentUploads={recentUploads}
+            seenUploadKeys={seenUploadKeys}
+            trackAnalytics={trackAnalytics}
+            onMarkUploadsSeen={onMarkUploadsSeen}
             onSelectTrack={onSelectTrack}
-            onMarkAllSeen={onMarkUploadsSeen}
-          />
-          <MilestoneAlertPill
-            items={approachingMajorMilestones}
-            onSelectTrack={onSelectTrack}
+            onOpenSyncLogs={onOpenSyncLogs}
           />
         </div>
       </div>

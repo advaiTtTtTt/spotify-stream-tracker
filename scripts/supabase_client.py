@@ -83,6 +83,16 @@ class SupabaseRestClient:
 
         all_rows: List[Dict[str, Any]] = []
         offset = 0
+        # Ensure deterministic page boundaries when ordering by non-unique columns
+        effective_order = order
+        if effective_order and "," not in effective_order and table in ("daily_streams", "fetch_logs"):
+            direction = ".desc" if ".desc" in effective_order else ".asc"
+            effective_order = f"{effective_order},id{direction}"
+        elif effective_order and "," not in effective_order and table == "tracks":
+            effective_order = f"{effective_order},spotify_track_id.asc"
+        if effective_order:
+            params["order"] = effective_order
+
         while True:
             page_params = {**params, "limit": str(page_size), "offset": str(offset)}
             resp = self.session.get(

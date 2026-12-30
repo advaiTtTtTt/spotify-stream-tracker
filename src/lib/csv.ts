@@ -108,6 +108,9 @@ export function parseCatalogCsvText(csvText: string): CsvImportPreview {
   const durIdx = colIndex(["duration"]);
   const isrcIdx = colIndex(["isrc"]);
   const popIdx = colIndex(["popularity", "initial_popularity"]);
+  const mrIdx = colIndex(["title_mr", "marathi title", "marathi_title"]);
+  const workIdx = colIndex(["work_id", "work family", "family"]);
+  const langIdx = colIndex(["language", "lang"]);
   const rowNumIdx = colIndex(["#"]);
 
   const seen = new Set<string>();
@@ -144,6 +147,9 @@ export function parseCatalogCsvText(csvText: string): CsvImportPreview {
     tracks.push({
       spotify_track_id: trackId,
       song_name: songName,
+      title_mr: mrIdx !== -1 ? (r[mrIdx] ?? "").trim() || null : undefined,
+      work_id: workIdx !== -1 ? (r[workIdx] ?? "").trim() || null : undefined,
+      language: langIdx !== -1 ? (r[langIdx] ?? "").trim() || null : undefined,
       artist: (artistIdx !== -1 ? r[artistIdx] ?? "" : "").trim() || "Guru Prasad",
       album: (albumIdx !== -1 ? r[albumIdx] ?? "" : "").trim() || null,
       album_date: dateIdx !== -1 ? normalizeDate(r[dateIdx] ?? "") : null,
@@ -191,6 +197,8 @@ export function exportLeaderboardCsv(rows: TrackAnalytics[]): void {
     "24h Gain",
     "7-Day Velocity (avg/day)",
     "30-Day Velocity (avg/day)",
+    "14D Median",
+    "Signal Flag",
     "Current Milestone",
     "Next Milestone",
     "Est Days to Next Milestone",
@@ -213,6 +221,8 @@ export function exportLeaderboardCsv(rows: TrackAnalytics[]): void {
         item.gain24h,
         item.velocity7d,
         item.velocity30d,
+        item.median14d,
+        item.anomalyKind ?? "",
         formatMilestoneLabel(item.currentMilestone),
         item.nextMilestone ? formatMilestoneLabel(item.nextMilestone) : "Maxed (100K+)",
         item.estDaysToNext ?? "",

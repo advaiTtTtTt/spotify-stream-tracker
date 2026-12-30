@@ -28,6 +28,11 @@ on:
         description: "Optional max number of tracks to fetch (leave empty for all)"
         required: false
         default: ""
+      weekly_digest:
+        description: "Also send the 7-day weekly digest summary notification"
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
   group: daily-spotify-fetch
@@ -106,4 +111,25 @@ jobs:
           if [ -n "${{ inputs.limit }}" ]; then
             ARGS="$ARGS --limit ${{ inputs.limit }}"
           fi
+          if [ "${{ inputs.weekly_digest }}" = "true" ]; then
+            ARGS="$ARGS --weekly-digest"
+          fi
           python scripts/fetch_streams.py $ARGS
+
+      - name: Export CSV catalog backup artifact
+        if: steps.precheck.outputs.already_updated != 'true' && inputs.dry_run != true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          python scripts/fetch_streams.py --export-backup backup_csv
+        continue-on-error: true
+
+      - name: Upload CSV backup artifact
+        if: steps.precheck.outputs.already_updated != 'true' && inputs.dry_run != true
+        uses: actions/upload-artifact@v4
+        with:
+          name: spotify-catalog-backup-${{ github.run_id }}
+          path: backup_csv/*.csv
+          retention-days: 90
+          if-no-files-found: ignore

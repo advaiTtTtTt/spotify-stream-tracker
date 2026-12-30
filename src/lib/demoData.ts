@@ -1,5 +1,10 @@
 import { CATALOG_SEED_TRACKS } from "../data/catalogSeed";
-import { DailyStreamRecord, FetchLogRecord, TrackRecord } from "../types/catalog";
+import {
+  CatalogEventRecord,
+  DailyStreamRecord,
+  FetchLogRecord,
+  TrackRecord,
+} from "../types/catalog";
 
 function hashString(input: string): number {
   let h = 2166136261;
@@ -20,6 +25,7 @@ export interface DemoDataset {
   tracks: TrackRecord[];
   streams: DailyStreamRecord[];
   fetchLogs: FetchLogRecord[];
+  events: CatalogEventRecord[];
 }
 
 /**
@@ -156,5 +162,32 @@ export function buildDemoDataset(): DemoDataset {
     });
   }
 
-  return { tracks, streams, fetchLogs };
+  const events: CatalogEventRecord[] = [
+    {
+      id: 1,
+      event_date: addDays(todayIso, -22),
+      title: "Datta Jayanti Special Reel & Campaign",
+      category: "festival",
+      spotify_track_id: null,
+      notes: "Catalog-wide devotional festival surge",
+    },
+    {
+      id: 2,
+      event_date: addDays(todayIso, -9),
+      title: "Marathi Devotional Editorial Playlist Add",
+      category: "playlist",
+      spotify_track_id: "2uOBPEUNJS7NV0fVNcqBv7",
+      notes: "Bhiu Nakos Re featured in morning devotional mix",
+    },
+    {
+      id: 3,
+      event_date: addDays(todayIso, -4),
+      title: "YouTube Lyric Video Drop",
+      category: "video",
+      spotify_track_id: "1t7U1g4y238jrKZ8eJURGH",
+      notes: "Swami Maun Lahari lyric visual published",
+    },
+  ];
+
+  return { tracks, streams, fetchLogs, events };
 }

@@ -4,10 +4,11 @@ import {
   SortKey,
   TierFilter,
 } from "../components/TrackLeaderboard";
-import { DisplayLanguage, MILESTONE_TIERS } from "../types/catalog";
+import { DashboardTab, DisplayLanguage, MILESTONE_TIERS } from "../types/catalog";
 import { DISPLAY_LANG_STORAGE_KEY } from "./localization";
 
 export interface DashboardUrlState {
+  tab: DashboardTab;
   searchQuery: string;
   activeFilter: ActiveFilter;
   tierFilter: TierFilter;
@@ -34,6 +35,7 @@ const VALID_TIERS: ReadonlySet<string> = new Set([
 ]);
 
 export const DEFAULT_URL_STATE: DashboardUrlState = {
+  tab: "overview",
   searchQuery: "",
   activeFilter: "all",
   tierFilter: "all",
@@ -46,6 +48,9 @@ export const DEFAULT_URL_STATE: DashboardUrlState = {
 export function parseInitialDashboardUrlState(): DashboardUrlState {
   if (typeof window === "undefined") return DEFAULT_URL_STATE;
   const params = new URLSearchParams(window.location.search);
+
+  const tabRaw = params.get("tab");
+  const tab: DashboardTab = tabRaw === "comparisons" ? "comparisons" : "overview";
 
   const q = params.get("q") ?? "";
 
@@ -86,6 +91,7 @@ export function parseInitialDashboardUrlState(): DashboardUrlState {
   const selectedTrackId = /^[A-Za-z0-9]{22}$/.test(trackRaw) ? trackRaw : null;
 
   return {
+    tab,
     searchQuery: q,
     activeFilter,
     tierFilter,
@@ -100,6 +106,7 @@ export function syncDashboardUrlState(state: DashboardUrlState): void {
   if (typeof window === "undefined") return;
   const params = new URLSearchParams();
 
+  if (state.tab !== "overview") params.set("tab", state.tab);
   if (state.searchQuery.trim()) params.set("q", state.searchQuery.trim());
   if (state.activeFilter !== "all") params.set("status", state.activeFilter);
   if (state.tierFilter !== "all") params.set("tier", state.tierFilter);

@@ -1,6 +1,9 @@
 export interface TrackRecord {
   spotify_track_id: string;
   song_name: string;
+  title_mr?: string | null;
+  work_id?: string | null;
+  language?: string | null;
   artist: string;
   album: string | null;
   album_date: string | null;
@@ -10,6 +13,20 @@ export interface TrackRecord {
   is_active: boolean;
   created_at?: string;
 }
+
+export type EventCategory = "playlist" | "video" | "festival" | "release" | "other";
+
+export interface CatalogEventRecord {
+  id?: number;
+  event_date: string;
+  title: string;
+  category: EventCategory;
+  spotify_track_id?: string | null;
+  notes?: string | null;
+  created_at?: string;
+}
+
+export type DeltaAnomalyKind = "spike" | "lag" | "catchup" | null;
 
 export interface DailyStreamRecord {
   id?: number;
@@ -85,6 +102,9 @@ export interface TrackAnalytics {
   gain24h: number;
   velocity7d: number;
   velocity30d: number;
+  median14d: number;
+  anomalyKind: DeltaAnomalyKind;
+  anomalyRatio: number | null;
   peakDayDelta: { date: string; delta: number } | null;
   sparkline: number[];
   history: DailyStreamRecord[];
@@ -153,3 +173,69 @@ export type TimeRange = "7D" | "30D" | "90D" | "ALL";
 export type ChartMetricMode = "cumulative" | "daily";
 export type DataSourceMode = "supabase" | "demo";
 export type DisplayLanguage = "en" | "mr";
+export type DashboardTab = "overview" | "comparisons";
+
+export interface VersionFamilyVersion {
+  trackId: string;
+  songName: string;
+  artist: string;
+  language: string;
+  albumDate: string | null;
+  latestStreams: number | null;
+  belowThreshold: boolean;
+  gain24h: number;
+  velocity7d: number;
+}
+
+export interface VersionFamilySummary {
+  workId: string;
+  workTitle: string;
+  totalStreams: number;
+  totalGain24h: number;
+  totalVelocity7d: number;
+  versions: VersionFamilyVersion[];
+}
+
+export interface WeeklyArtistShare {
+  artist: string;
+  gain7d: number;
+  sharePct: number;
+  trackCount: number;
+}
+
+export interface WeeklyMover {
+  trackId: string;
+  songName: string;
+  artist: string;
+  gain7d: number;
+  priorGain7d: number;
+  wowDiff: number;
+}
+
+export interface WeeklyDigestSummary {
+  windowStart: string;
+  windowEnd: string;
+  totalGain7d: number;
+  priorGain7d: number;
+  wowPct: number | null;
+  artistShares: WeeklyArtistShare[];
+  topRisers: WeeklyMover[];
+  biggestSlowdowns: WeeklyMover[];
+}
+
+export interface ReleaseCohortTrack {
+  trackId: string;
+  songName: string;
+  artist: string;
+  language: string;
+  albumDate: string | null;
+  daysTracked: number;
+  day7Streams: number | null;
+  day30Streams: number | null;
+  latestStreams: number | null;
+  belowThreshold: boolean;
+  velocity7d: number;
+  peakDayGain: number;
+  /** Streams keyed by day offset from first observation (0..29) */
+  cohortByDay: Array<{ dayIndex: number; streams: number | null }>;
+}

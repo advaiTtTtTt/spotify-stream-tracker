@@ -3,15 +3,21 @@ import {
   CatalogSeriesPoint,
   CatalogSummary,
   DailyStreamRecord,
+  DeltaAnomalyKind,
   MAJOR_MILESTONE_TIERS,
   MILESTONE_TIERS,
   MilestoneCrossingEvent,
   MilestoneTier,
   RecentUploadEvent,
+  ReleaseCohortTrack,
   TimeRange,
   TrackAnalytics,
   TrackRecord,
+  VersionFamilySummary,
+  WeeklyDigestSummary,
 } from "../types/catalog";
+import { resolveTrackLanguage, resolveTrackWorkFamily } from "../data/catalogFamilies";
+import { normalizeCreditedArtists, normalizePrimaryArtistName } from "./localization";
 
 const RECENT_UPLOAD_WINDOW_DAYS = 7;
 
@@ -157,6 +163,13 @@ function addDaysIso(isoDate: string, deltaDays: number): string {
   return dt.toISOString().slice(0, 10);
 }
 
+function diffCalendarDays(startIso: string, endIso: string): number {
+  const startMs = Date.parse(`${startIso}T00:00:00Z`);
+  const endMs = Date.parse(`${endIso}T00:00:00Z`);
+  if (Number.isNaN(startMs) || Number.isNaN(endMs)) return 1;
+  return Math.max(0, Math.round((endMs - startMs) / 86_400_000));
+}
+
 function toLocalIsoCalendarDate(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
@@ -172,7 +185,7 @@ function toLocalIsoCalendarDate(raw: string | null | undefined): string | null {
   return `${y}-${m}-${d}`;
 }
 
-function computeWindowVelocity(
+export function computeWindowVelocity(
   history: DailyStreamRecord[],
   latestDate: string,
   windowDays: number
@@ -180,17 +193,86 @@ function computeWindowVelocity(
   if (history.length <= 1) return 0;
   const cutoff = addDaysIso(latestDate, -(windowDays - 1));
   const baselineDate = history[0].recorded_date;
+  const baselineWasZero = (history[0].daily_delta || 0) === 0;
 
   // Exclude the very first baseline snapshot when its delta is 0 and newer days exist
   const relevant = history.filter(
     (row) =>
       row.recorded_date >= cutoff &&
-      !(row.recorded_date === baselineDate && row.daily_delta === 0)
+      !(row.recorded_date === baselineDate && baselineWasZero)
   );
   if (relevant.length === 0) return 0;
 
+  // Divide by true elapsed calendar days rather than snapshot count so missed scrape days
+  // do not artificially inflate average daily velocity.
+  let calendarSpanDays = windowDays;
+  if (baselineDate >= cutoff) {
+    calendarSpanDays = baselineWasZero
+      ? Math.max(1, diffCalendarDays(baselineDate, latestDate))
+      : Math.max(1, diffCalendarDays(baselineDate, latestDate) + 1);
+  }
+  calendarSpanDays = Math.min(windowDays, Math.max(1, calendarSpanDays));
+
   const totalDelta = relevant.reduce((sum, row) => sum + (row.daily_delta || 0), 0);
-  return Number((totalDelta / relevant.length).toFixed(1));
+  return Number((totalDelta / calendarSpanDays).toFixed(1));
+}
+
+export function computeTrailingMedian14d(
+  history: DailyStreamRecord[],
+  latestDate: string
+): number {
+  if (history.length <= 2) return 0;
+  const baselineDate = history[0].recorded_date;
+  const cutoff = addDaysIso(latestDate, -14);
+  const sample = history
+    .filter(
+      (row) =>
+        row.recorded_date >= cutoff &&
+        row.recorded_date < latestDate &&
+        !(row.recorded_date === baselineDate && (row.daily_delta || 0) === 0)
+    )
+    .map((row) => Math.max(0, row.daily_delta || 0))
+    .sort((a, b) => a - b);
+
+  if (sample.length < 3) return 0;
+  const mid = Math.floor(sample.length / 2);
+  const median =
+    sample.length % 2 === 1 ? sample[mid] : (sample[mid - 1] + sample[mid]) / 2;
+  return Number(median.toFixed(1));
+}
+
+function classifyDeltaAnomaly(
+  history: DailyStreamRecord[],
+  latestSnapshot: DailyStreamRecord | null,
+  belowThreshold: boolean,
+  median14d: number
+): { anomalyKind: DeltaAnomalyKind; anomalyRatio: number | null } {
+  if (!latestSnapshot || median14d <= 0) {
+    return { anomalyKind: null, anomalyRatio: null };
+  }
+  const gain24h = latestSnapshot.daily_delta || 0;
+  const ratio = Number((gain24h / median14d).toFixed(2));
+
+  if (!belowThreshold && gain24h === 0 && median14d >= 15) {
+    return { anomalyKind: "lag", anomalyRatio: ratio };
+  }
+
+  const prevSnapshot = history.length >= 2 ? history[history.length - 2] : null;
+  const prevWasZeroAfterActive =
+    prevSnapshot !== null &&
+    (prevSnapshot.daily_delta || 0) === 0 &&
+    history.length >= 3 &&
+    (history[history.length - 3].daily_delta || 0) > 0;
+
+  if (prevWasZeroAfterActive && gain24h >= Math.max(30, median14d * 1.8)) {
+    return { anomalyKind: "catchup", anomalyRatio: ratio };
+  }
+
+  if (gain24h >= Math.max(40, median14d * 2.5)) {
+    return { anomalyKind: "spike", anomalyRatio: ratio };
+  }
+
+  return { anomalyKind: null, anomalyRatio: null };
 }
 
 export function getMilestoneBounds(streams: number | null): {
@@ -252,7 +334,8 @@ export interface ComputedCatalogAnalytics {
 export function computeCatalogAnalytics(
   tracks: TrackRecord[],
   streams: DailyStreamRecord[],
-  nowDate: Date = new Date()
+  nowDate: Date = new Date(),
+  precomputedCatalogSeries?: CatalogSeriesPoint[]
 ): ComputedCatalogAnalytics {
   const historyByTrack = new Map<string, DailyStreamRecord[]>();
   const allDatesSet = new Set<string>();
@@ -265,10 +348,9 @@ export function computeCatalogAnalytics(
   }
 
   const sortedDates = Array.from(allDatesSet).sort();
-  const latestCatalogDate =
-    sortedDates.length > 0 ? sortedDates[sortedDates.length - 1] : null;
 
-  // Build daily catalog series using carry-forward for isolated missing fetches
+  // Build daily catalog series using carry-forward for isolated missing fetches,
+  // or prefer precomputed database view series when available (scaling optimization).
   const trackMap = new Map(tracks.map((t) => [t.spotify_track_id, t]));
   const streamsByDate = new Map<string, DailyStreamRecord[]>();
   for (const row of streams) {
@@ -277,33 +359,46 @@ export function computeCatalogAnalytics(
     streamsByDate.set(row.recorded_date, arr);
   }
 
-  const carryForwardStreams = new Map<string, number>();
-  const dailySeries: CatalogSeriesPoint[] = [];
+  let dailySeries: CatalogSeriesPoint[] = [];
+  if (precomputedCatalogSeries && precomputedCatalogSeries.length > 0) {
+    dailySeries = [...precomputedCatalogSeries].sort((a, b) =>
+      a.date.localeCompare(b.date)
+    );
+  } else {
+    const carryForwardStreams = new Map<string, number>();
 
-  for (const date of sortedDates) {
-    const dayRows = streamsByDate.get(date) ?? [];
-    let dailyNewStreams = 0;
+    for (const date of sortedDates) {
+      const dayRows = streamsByDate.get(date) ?? [];
+      let dailyNewStreams = 0;
 
-    for (const row of dayRows) {
-      if (!trackMap.has(row.spotify_track_id)) continue;
-      if (row.stream_count !== null && row.stream_count !== undefined) {
-        carryForwardStreams.set(row.spotify_track_id, row.stream_count);
+      for (const row of dayRows) {
+        if (!trackMap.has(row.spotify_track_id)) continue;
+        if (row.stream_count !== null && row.stream_count !== undefined) {
+          carryForwardStreams.set(row.spotify_track_id, row.stream_count);
+        }
+        dailyNewStreams += row.daily_delta || 0;
       }
-      dailyNewStreams += row.daily_delta || 0;
-    }
 
-    let totalStreams = 0;
-    for (const val of carryForwardStreams.values()) {
-      totalStreams += val;
-    }
+      let totalStreams = 0;
+      for (const val of carryForwardStreams.values()) {
+        totalStreams += val;
+      }
 
-    dailySeries.push({
-      date,
-      totalStreams,
-      dailyNewStreams,
-      tracksReporting: dayRows.length,
-    });
+      dailySeries.push({
+        date,
+        totalStreams,
+        dailyNewStreams,
+        tracksReporting: dayRows.length,
+      });
+    }
   }
+
+  const latestCatalogDate =
+    dailySeries.length > 0
+      ? dailySeries[dailySeries.length - 1].date
+      : sortedDates.length > 0
+      ? sortedDates[sortedDates.length - 1]
+      : null;
 
   // Per-track analytics + milestone crossings
   const recentCrossings: MilestoneCrossingEvent[] = [];
@@ -332,6 +427,15 @@ export function computeCatalogAnalytics(
     const velocity30d = latestDate
       ? computeWindowVelocity(history, latestDate, 30)
       : 0;
+    const median14d = latestDate
+      ? computeTrailingMedian14d(history, latestDate)
+      : 0;
+    const { anomalyKind, anomalyRatio } = classifyDeltaAnomaly(
+      history,
+      latestSnapshot,
+      belowThreshold,
+      median14d
+    );
 
     let peakDayDelta: { date: string; delta: number } | null = null;
     for (const point of history) {
@@ -428,6 +532,9 @@ export function computeCatalogAnalytics(
       gain24h,
       velocity7d,
       velocity30d,
+      median14d,
+      anomalyKind,
+      anomalyRatio,
       peakDayDelta,
       sparkline,
       history,
@@ -558,4 +665,223 @@ export function filterSeriesByRange<T extends { date?: string; recorded_date?: s
   };
   const cutoff = addDaysIso(latest, -(daysMap[range] - 1));
   return points.filter((p) => getDate(p) >= cutoff);
+}
+
+/** Group tracks sharing a multi-language composition family (work_id). */
+export function computeVersionFamilies(
+  trackAnalytics: TrackAnalytics[]
+): VersionFamilySummary[] {
+  const groups = new Map<
+    string,
+    { workTitle: string; versions: VersionFamilySummary["versions"] }
+  >();
+
+  for (const item of trackAnalytics) {
+    const family = resolveTrackWorkFamily(item.track);
+    if (!family) continue;
+    const lang = resolveTrackLanguage(item.track);
+    const existing = groups.get(family.workId) ?? {
+      workTitle: family.workTitle,
+      versions: [],
+    };
+    existing.versions.push({
+      trackId: item.track.spotify_track_id,
+      songName: item.track.song_name,
+      artist: normalizePrimaryArtistName(item.track.artist),
+      language: lang,
+      albumDate: item.track.album_date,
+      latestStreams: item.latestStreams,
+      belowThreshold: item.belowThreshold,
+      gain24h: item.gain24h,
+      velocity7d: item.velocity7d,
+    });
+    groups.set(family.workId, existing);
+  }
+
+  const families: VersionFamilySummary[] = [];
+  for (const [workId, group] of groups.entries()) {
+    if (group.versions.length < 2) continue;
+    group.versions.sort(
+      (a, b) => (b.latestStreams ?? 0) - (a.latestStreams ?? 0) || b.gain24h - a.gain24h
+    );
+    families.push({
+      workId,
+      workTitle: group.workTitle,
+      totalStreams: group.versions.reduce((sum, v) => sum + (v.latestStreams ?? 0), 0),
+      totalGain24h: group.versions.reduce((sum, v) => sum + v.gain24h, 0),
+      totalVelocity7d: Number(
+        group.versions.reduce((sum, v) => sum + v.velocity7d, 0).toFixed(1)
+      ),
+      versions: group.versions,
+    });
+  }
+
+  return families.sort(
+    (a, b) => b.totalStreams - a.totalStreams || b.totalGain24h - a.totalGain24h
+  );
+}
+
+/** Build 7-day weekly digest summary (artist share, risers, slowdowns vs prior 7D). */
+export function computeWeeklyDigestSummary(
+  trackAnalytics: TrackAnalytics[],
+  latestDate: string | null
+): WeeklyDigestSummary | null {
+  if (!latestDate || trackAnalytics.length === 0) return null;
+
+  const currStart = addDaysIso(latestDate, -6);
+  const prevEnd = addDaysIso(latestDate, -7);
+  const prevStart = addDaysIso(latestDate, -13);
+
+  let totalGain7d = 0;
+  let priorGain7d = 0;
+
+  const artistMap = new Map<string, { gain7d: number; trackCount: number }>();
+  const risers: WeeklyDigestSummary["topRisers"] = [];
+  const slowdowns: WeeklyDigestSummary["biggestSlowdowns"] = [];
+
+  for (const item of trackAnalytics) {
+    if (!item.track.is_active) continue;
+    const baseDate = item.history[0]?.recorded_date ?? "";
+    const baseZero = (item.history[0]?.daily_delta ?? 0) === 0;
+
+    let g7 = 0;
+    let p7 = 0;
+    for (const row of item.history) {
+      if (row.recorded_date === baseDate && baseZero) continue;
+      if (row.recorded_date >= currStart && row.recorded_date <= latestDate) {
+        g7 += row.daily_delta || 0;
+      } else if (row.recorded_date >= prevStart && row.recorded_date <= prevEnd) {
+        p7 += row.daily_delta || 0;
+      }
+    }
+
+    totalGain7d += g7;
+    priorGain7d += p7;
+
+    const credited = normalizeCreditedArtists(item.track.artist);
+    const primaryArtist = credited[0];
+    const perArtistGain = g7 / credited.length;
+    for (const artist of credited) {
+      const prevArtist = artistMap.get(artist) ?? { gain7d: 0, trackCount: 0 };
+      artistMap.set(artist, {
+        gain7d: prevArtist.gain7d + perArtistGain,
+        trackCount: prevArtist.trackCount + 1,
+      });
+    }
+
+    if (g7 > 0) {
+      risers.push({
+        trackId: item.track.spotify_track_id,
+        songName: item.track.song_name,
+        artist: primaryArtist,
+        gain7d: g7,
+        priorGain7d: p7,
+        wowDiff: g7 - p7,
+      });
+    }
+    if (p7 >= 35 && g7 < p7) {
+      slowdowns.push({
+        trackId: item.track.spotify_track_id,
+        songName: item.track.song_name,
+        artist: primaryArtist,
+        gain7d: g7,
+        priorGain7d: p7,
+        wowDiff: g7 - p7,
+      });
+    }
+  }
+
+  const artistShares = Array.from(artistMap.entries())
+    .map(([artist, stats]) => ({
+      artist,
+      gain7d: Math.round(stats.gain7d),
+      trackCount: stats.trackCount,
+      sharePct:
+        totalGain7d > 0 ? Number(((stats.gain7d / totalGain7d) * 100).toFixed(1)) : 0,
+    }))
+    .filter((a) => a.gain7d > 0 || a.trackCount > 0)
+    .sort((a, b) => b.gain7d - a.gain7d || b.trackCount - a.trackCount);
+
+  risers.sort((a, b) => b.gain7d - a.gain7d);
+  slowdowns.sort((a, b) => a.wowDiff - b.wowDiff);
+
+  const wowPct =
+    priorGain7d > 0
+      ? Number((((totalGain7d - priorGain7d) / priorGain7d) * 100).toFixed(1))
+      : null;
+
+  return {
+    windowStart: currStart,
+    windowEnd: latestDate,
+    totalGain7d,
+    priorGain7d,
+    wowPct,
+    artistShares,
+    topRisers: risers.slice(0, 5),
+    biggestSlowdowns: slowdowns.slice(0, 5),
+  };
+}
+
+/** Build aligned Day 0..Day 30 release cohorts for side-by-side release comparison. */
+export function computeReleaseCohorts(
+  trackAnalytics: TrackAnalytics[],
+  maxTracks = 12
+): ReleaseCohortTrack[] {
+  const withDates = trackAnalytics
+    .filter((t) => t.track.is_active && t.history.length > 0)
+    .sort(
+      (a, b) =>
+        (b.track.album_date ?? "").localeCompare(a.track.album_date ?? "") ||
+        (b.latestStreams ?? 0) - (a.latestStreams ?? 0)
+    )
+    .slice(0, maxTracks);
+
+  return withDates.map((item) => {
+    const firstDate = item.history[0].recorded_date;
+    const byDayOffset = new Map<number, number | null>();
+    let maxDayOffset = 0;
+
+    for (const point of item.history) {
+      const offset = diffCalendarDays(firstDate, point.recorded_date);
+      if (offset >= 0 && offset < 30) {
+        byDayOffset.set(offset, point.stream_count);
+      }
+      if (offset > maxDayOffset) maxDayOffset = offset;
+    }
+
+    const cohortByDay: ReleaseCohortTrack["cohortByDay"] = [];
+    for (let d = 0; d < 30; d++) {
+      if (byDayOffset.has(d)) {
+        cohortByDay.push({ dayIndex: d, streams: byDayOffset.get(d) ?? null });
+      }
+    }
+
+    const pickUpToDay = (targetDay: number): number | null => {
+      let best: number | null = null;
+      for (const entry of cohortByDay) {
+        if (entry.dayIndex <= targetDay && entry.streams !== null) {
+          best = entry.streams;
+        }
+      }
+      return best;
+    };
+
+    const daysTracked = maxDayOffset + 1;
+
+    return {
+      trackId: item.track.spotify_track_id,
+      songName: item.track.song_name,
+      artist: normalizePrimaryArtistName(item.track.artist),
+      language: resolveTrackLanguage(item.track),
+      albumDate: item.track.album_date,
+      daysTracked,
+      day7Streams: daysTracked >= 7 ? pickUpToDay(6) : item.latestStreams,
+      day30Streams: daysTracked >= 30 ? pickUpToDay(29) : null,
+      latestStreams: item.latestStreams,
+      belowThreshold: item.belowThreshold,
+      velocity7d: item.velocity7d,
+      peakDayGain: item.peakDayDelta?.delta ?? 0,
+      cohortByDay,
+    };
+  });
 }

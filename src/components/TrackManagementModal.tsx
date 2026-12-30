@@ -40,6 +40,9 @@ export const TrackManagementModal: React.FC<TrackManagementModalProps> = ({
   const [tab, setTab] = useState<TabKey>("add");
   const [trackInput, setTrackInput] = useState("");
   const [songName, setSongName] = useState("");
+  const [titleMr, setTitleMr] = useState("");
+  const [workId, setWorkId] = useState("");
+  const [language, setLanguage] = useState("mr");
   const [artist, setArtist] = useState("Guru Prasad");
   const [album, setAlbum] = useState("");
   const [albumDate, setAlbumDate] = useState("");
@@ -102,6 +105,9 @@ export const TrackManagementModal: React.FC<TrackManagementModalProps> = ({
         {
           spotify_track_id: extractedId,
           song_name: songName.trim(),
+          title_mr: titleMr.trim() || null,
+          work_id: workId.trim() || null,
+          language: language.trim() || null,
           artist: artist.trim() || "Guru Prasad",
           album: album.trim() || songName.trim(),
           album_date: albumDate.trim() || null,
@@ -117,6 +123,8 @@ export const TrackManagementModal: React.FC<TrackManagementModalProps> = ({
       });
       setTrackInput("");
       setSongName("");
+      setTitleMr("");
+      setWorkId("");
       setAlbum("");
       setAlbumDate("");
       setDuration("");
@@ -388,6 +396,43 @@ export const TrackManagementModal: React.FC<TrackManagementModalProps> = ({
                   placeholder="Optional"
                   className="w-full rounded-xl border border-white/10 bg-[#07090E] px-3 py-2 font-mono text-xs text-white outline-none focus:border-emerald-500/50"
                 />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-300">
+                  Marathi Title (title_mr)
+                </label>
+                <input
+                  type="text"
+                  value={titleMr}
+                  onChange={(e) => setTitleMr(e.target.value)}
+                  placeholder="Optional Devanagari"
+                  className="w-full rounded-xl border border-white/10 bg-[#07090E] px-3 py-2 text-xs text-white outline-none focus:border-emerald-500/50"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-medium text-slate-300">
+                  Work Family &amp; Language
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={workId}
+                    onChange={(e) => setWorkId(e.target.value)}
+                    placeholder="work_id (optional)"
+                    className="min-w-0 flex-1 rounded-xl border border-white/10 bg-[#07090E] px-3 py-2 font-mono text-xs text-white outline-none focus:border-emerald-500/50"
+                  />
+                  <select
+                    value={language}
+                    onChange={(e) => setLanguage(e.target.value)}
+                    className="rounded-xl border border-white/10 bg-[#07090E] px-2.5 py-2 text-xs text-white outline-none focus:border-emerald-500/50"
+                  >
+                    <option value="mr">MR</option>
+                    <option value="hi">HI</option>
+                    <option value="gu">GU</option>
+                    <option value="bn">BN</option>
+                    <option value="en">EN</option>
+                  </select>
+                </div>
               </div>
             </div>
 

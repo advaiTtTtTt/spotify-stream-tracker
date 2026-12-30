@@ -11,6 +11,7 @@ Optional fallback: RapidAPI Spotify Stream Count provider (only used if
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import logging
 import os
@@ -20,7 +21,7 @@ import sys
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from zoneinfo import ZoneInfo
@@ -36,11 +37,14 @@ from scripts.artist_discovery import (
     parse_artist_discography_releases,
 )
 from scripts.notify import (
+    compute_weekly_digest,
     detect_approaching_major_milestones,
     detect_major_milestone_hits,
     dispatch_notification,
+    format_failed_message,
     format_stale_message,
     format_updated_message,
+    format_weekly_digest_message,
     should_notify_stale,
 )
 from scripts.supabase_client import (
@@ -859,7 +863,7 @@ def load_previous_stream_map(
             "below_threshold": "eq.false",
             "stream_count": "not.is.null",
         },
-        order="recorded_date.desc",
+        order="recorded_date.desc,id.desc",
     )
     previous_map: Dict[str, int] = {}
     for row in rows:
@@ -874,6 +878,74 @@ def _can_use_supabase_from_env() -> bool:
         os.getenv("SUPABASE_URL", "").strip()
         and os.getenv("SUPABASE_SERVICE_ROLE_KEY", "").strip()
     )
+
+
+def _upsert_tracks_safe(db_client: SupabaseRestClient, rows: List[Dict[str, Any]]) -> None:
+    """Upsert track rows, gracefully stripping newer schema columns if migration has not run."""
+    if not rows:
+        return
+    try:
+        db_client.upsert(
+            table="tracks",
+            rows=rows,
+            on_conflict="spotify_track_id",
+            batch_size=100,
+        )
+    except SupabaseAPIError as exc:
+        if exc.status_code in (400, 404) and any(
+            col in exc.message for col in ("language", "work_id", "title_mr")
+        ):
+            logger.warning(
+                "tracks table missing title_mr/work_id/language columns; falling back to base track fields."
+            )
+            legacy_rows = [
+                {k: v for k, v in r.items() if k not in ("title_mr", "work_id", "language")}
+                for r in rows
+            ]
+            db_client.upsert(
+                table="tracks",
+                rows=legacy_rows,
+                on_conflict="spotify_track_id",
+                batch_size=100,
+            )
+        else:
+            raise
+
+
+def export_supabase_backup(db_client: SupabaseRestClient, output_dir: Path) -> Dict[str, int]:
+    """Export tracks, daily_streams, fetch_logs, and optional catalog_events to CSV backups."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    specs = [
+        ("tracks", "*", "created_at.asc,spotify_track_id.asc"),
+        ("daily_streams", "*", "recorded_date.asc,id.asc"),
+        ("fetch_logs", "*", "created_at.asc,id.asc"),
+    ]
+    counts: Dict[str, int] = {}
+    for table, cols, order in specs:
+        rows = db_client.select(table=table, columns=cols, order=order)
+        counts[table] = len(rows)
+        dest = output_dir / f"{table}.csv"
+        fieldnames = sorted({k for r in rows for k in r.keys()}) if rows else []
+        with dest.open("w", encoding="utf-8", newline="") as fh:
+            if fieldnames:
+                writer = csv.DictWriter(fh, fieldnames=fieldnames)
+                writer.writeheader()
+                writer.writerows(rows)
+
+    try:
+        ev_rows = db_client.select(table="catalog_events", columns="*", order="event_date.asc,id.asc")
+        counts["catalog_events"] = len(ev_rows)
+        dest = output_dir / "catalog_events.csv"
+        fieldnames = sorted({k for r in ev_rows for k in r.keys()}) if ev_rows else []
+        with dest.open("w", encoding="utf-8", newline="") as fh:
+            if fieldnames:
+                writer = csv.DictWriter(fh, fieldnames=fieldnames)
+                writer.writeheader()
+                writer.writerows(ev_rows)
+    except SupabaseAPIError:
+        # Optional table prior to running supabase_migration.sql
+        pass
+    return counts
 
 
 def _insert_fetch_log(db_client: SupabaseRestClient, row: Dict[str, Any]) -> None:
@@ -903,7 +975,7 @@ def _load_todays_logs(db_client: SupabaseRestClient, run_date: str) -> List[Dict
         table="fetch_logs",
         columns="*",
         filters={"run_date": f"eq.{run_date}"},
-        order="created_at.asc",
+        order="created_at.asc,id.asc",
     )
 
 
@@ -937,6 +1009,9 @@ def run_daily_fetch(
     limit: Optional[int] = None,
     smart_retry: bool = False,
     force: bool = False,
+    batch_index: Optional[int] = None,
+    total_batches: Optional[int] = None,
+    weekly_digest: bool = False,
     providers: Optional[Sequence[StreamProvider]] = None,
     client: Optional[SupabaseRestClient] = None,
     sleep_fn: Callable[[float], None] = time.sleep,
@@ -989,7 +1064,7 @@ def run_daily_fetch(
         all_db_tracks = db_client.select(
             table="tracks",
             columns="spotify_track_id,song_name,album,album_date,is_active",
-            order="created_at.asc",
+            order="created_at.asc,spotify_track_id.asc",
         )
         tracks = [t for t in all_db_tracks if t.get("is_active", True)]
         previous_map = load_previous_stream_map(db_client, run_date)
@@ -999,6 +1074,12 @@ def run_daily_fetch(
         tracks = parse_and_deduplicate_csv(resolve_csv_path(None)).unique_tracks
         all_db_tracks = list(tracks)
         previous_map = {}
+
+    if total_batches is not None and total_batches > 1:
+        idx_val = max(0, batch_index or 0)
+        if idx_val >= total_batches:
+            raise ValueError(f"--batch-index ({idx_val}) must be < --total-batches ({total_batches}).")
+        tracks = [t for i, t in enumerate(tracks) if i % total_batches == idx_val]
 
     if limit is not None and limit > 0:
         tracks = tracks[:limit]
@@ -1059,21 +1140,26 @@ def run_daily_fetch(
                     if c_idx < len(canary_tracks) - 1 and max_delay > 0:
                         sleep_fn(random.uniform(min_delay, max_delay))
 
-                require_full_rollover = local_now.hour < 12 and len(comparable_results) >= 2
                 unchanged_count = sum(
                     1 for _, curr, prev in comparable_results if curr == prev
                 )
-                is_canary_stale = bool(comparable_results) and (
-                    unchanged_count > 0
-                    if require_full_rollover
-                    else unchanged_count == len(comparable_results)
-                )
+                updated_canary = len(comparable_results) - unchanged_count
+                if local_now.hour < 12 and len(comparable_results) >= 2:
+                    # Morning: wait for full rollover across all tested canary tracks
+                    is_canary_stale = unchanged_count > 0
+                elif local_now.hour < 20 and len(comparable_results) >= 3:
+                    # Afternoon: require majority (>= 2/3) canary rollover so 1 early song
+                    # doesn't cause dozens of lagging 0-gain / double-day rows later.
+                    is_canary_stale = updated_canary < 2
+                else:
+                    is_canary_stale = bool(comparable_results) and (
+                        unchanged_count == len(comparable_results)
+                    )
                 if is_canary_stale:
                     canary_aborted_stale = True
                     report.sync_status = "stale"
                     checkpoint_label = local_now.strftime("%I:%M %p IST")
                     report.provider_summary = {"canary_checked": len(comparable_results)}
-                    updated_canary = len(comparable_results) - unchanged_count
                     reason = (
                         f"Partial Spotify rollover detected ({updated_canary}/{len(comparable_results)} canary tracks updated at {checkpoint_label}); waiting for full catalog refresh."
                         if unchanged_count < len(comparable_results)
@@ -1106,7 +1192,7 @@ def run_daily_fetch(
                 ),
                 None,
             )
-            if discovery_provider is not None and not mock and limit is None:
+            if discovery_provider is not None and not mock and limit is None and (total_batches is None or total_batches <= 1):
                 discovered_tracks = discover_new_releases(
                     provider=discovery_provider,  # type: ignore[arg-type]
                     existing_tracks=all_db_tracks,
@@ -1114,12 +1200,7 @@ def run_daily_fetch(
                 )
                 if discovered_tracks:
                     if not dry_run and db_client is not None:
-                        db_client.upsert(
-                            table="tracks",
-                            rows=discovered_tracks,
-                            on_conflict="spotify_track_id",
-                            batch_size=100,
-                        )
+                        _upsert_tracks_safe(db_client, discovered_tracks)
                     for row in discovered_tracks:
                         tracks.append(row)
                         track_names[row["spotify_track_id"]] = row.get(
@@ -1213,15 +1294,15 @@ def run_daily_fetch(
                 ):
                     sleep_fn(random.uniform(min_delay, max_delay))
 
-            # End-of-run safeguard: re-check established >=10K tracks that returned delta=0
+            # End-of-run safeguard: re-check established >=3K tracks that returned delta=0
             # in case Spotify edge caches lagged a few minutes behind canary tracks.
             stale_recheck_candidates = [
                 snap
                 for snap in snapshots
                 if not snap.get("below_threshold")
                 and int(snap.get("daily_delta") or 0) == 0
-                and previous_map.get(snap["spotify_track_id"], 0) >= 10_000
-            ][:10]
+                and previous_map.get(snap["spotify_track_id"], 0) >= 3_000
+            ][:12]
             if stale_recheck_candidates and not mock and limit is None:
                 logger.info(
                     "Re-checking %d high-volume track(s) that reported delta == 0 during initial pass...",
@@ -1279,6 +1360,11 @@ def run_daily_fetch(
             provider.close()
 
     report.duration_seconds = round(time.monotonic() - started_at, 2)
+    if report.duration_seconds >= 900:
+        logger.warning(
+            "Scrape duration %.1fs exceeded 15 minutes (workflow timeout is 20m); consider sharding with --batch-index / --total-batches.",
+            report.duration_seconds,
+        )
 
     if not canary_aborted_stale:
         if report.total_tracks > 0 and report.succeeded == 0:
@@ -1313,14 +1399,24 @@ def run_daily_fetch(
             },
         )
         logger.info(
-            "Saved %d stream snapshots and 1 fetch_logs entry (%s) for %s.",
+            "Saved %d stream snapshots and 1 fetch_logs entry (%s) for %s in %.1fs.",
             len(snapshots),
             report.sync_status,
             report.run_date,
+            report.duration_seconds,
         )
 
-        # Optional Phone Notifications
-        if report.sync_status == "stale":
+        # Optional Phone Notifications (including FAILED runs!)
+        if report.sync_status == "failed":
+            notifier(
+                format_failed_message(
+                    run_date=report.run_date,
+                    total_tracks=report.total_tracks,
+                    attempt_number=report.attempt_number,
+                    error_details=report.error_details,
+                )
+            )
+        elif report.sync_status == "stale":
             if should_notify_stale(
                 attempt_number=report.attempt_number,
                 now_local_hour=local_now.hour,
@@ -1358,6 +1454,24 @@ def run_daily_fetch(
                     approaching_major=approaching,
                 )
             )
+
+            digest_weekday = int(os.getenv("WEEKLY_DIGEST_WEEKDAY", "6"))
+            should_auto_digest = (
+                (weekly_digest or local_now.weekday() == digest_weekday)
+                and report.sync_status == "updated"
+                and not is_already_updated_for_date(todays_logs)
+                and not mock
+            )
+            if should_auto_digest:
+                try:
+                    run_weekly_digest(
+                        run_date=report.run_date,
+                        client=db_client,
+                        notifier=notifier,
+                        dry_run=False,
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("Weekly digest dispatch skipped: %s", exc)
     else:
         logger.info(
             "Dry-run complete (%s): %d/%d succeeded, %d failed in %.2fs.",
@@ -1369,6 +1483,39 @@ def run_daily_fetch(
         )
 
     return report
+
+
+def run_weekly_digest(
+    run_date: Optional[str] = None,
+    client: Optional[SupabaseRestClient] = None,
+    notifier: Callable[[str], Dict[str, bool]] = dispatch_notification,
+    dry_run: bool = False,
+) -> Dict[str, Any]:
+    """Compute and optionally dispatch the 7-day catalog digest via notify.py."""
+    local_now = _get_local_now()
+    effective_date = run_date or local_now.date().isoformat()
+    db_client = client if client is not None else build_supabase_client_from_env()
+    start_window = (date.fromisoformat(effective_date) - timedelta(days=14)).isoformat()
+
+    db_tracks = db_client.select(
+        table="tracks",
+        columns="spotify_track_id,song_name,artist,is_active",
+        order="created_at.asc,spotify_track_id.asc",
+    )
+    daily_rows = db_client.select(
+        table="daily_streams",
+        columns="spotify_track_id,recorded_date,daily_delta",
+        filters={
+            "recorded_date": f"gte.{start_window}",
+        },
+        order="recorded_date.asc,id.asc",
+    )
+    digest = compute_weekly_digest(db_tracks, daily_rows, effective_date)
+    message = format_weekly_digest_message(digest)
+    logger.info("Weekly digest preview:\n%s", message)
+    if not dry_run:
+        notifier(message)
+    return digest
 
 
 def main() -> int:
@@ -1413,10 +1560,37 @@ def main() -> int:
         action="store_true",
         help="Only check Supabase fetch_logs for today and write GITHUB_OUTPUT if already updated.",
     )
+    parser.add_argument(
+        "--batch-index",
+        type=int,
+        default=None,
+        help="Optional 0-based shard index when splitting large catalogs with --total-batches.",
+    )
+    parser.add_argument(
+        "--total-batches",
+        type=int,
+        default=None,
+        help="Optional total shards to split active tracks across multiple jobs.",
+    )
+    parser.add_argument(
+        "--weekly-digest",
+        action="store_true",
+        help="Send (or preview with --dry-run) the 7-day weekly digest alert now.",
+    )
+    parser.add_argument(
+        "--export-backup",
+        default=None,
+        help="Export CSV backups of Supabase tables into the given directory and exit.",
+    )
     args = parser.parse_args()
 
     if args.target_date:
         date.fromisoformat(args.target_date)
+
+    if args.export_backup:
+        counts = export_supabase_backup(build_supabase_client_from_env(), Path(args.export_backup))
+        logger.info("Exported Supabase backup CSVs to %s: %s", args.export_backup, counts)
+        return 0
 
     if args.check_only:
         if args.force:
@@ -1431,6 +1605,10 @@ def main() -> int:
                 fh.write(f"already_updated={'true' if already_updated else 'false'}\n")
         return 0
 
+    if args.weekly_digest:
+        run_weekly_digest(run_date=args.target_date, dry_run=args.dry_run)
+        return 0
+
     report = run_daily_fetch(
         target_date=args.target_date,
         dry_run=args.dry_run,
@@ -1438,6 +1616,9 @@ def main() -> int:
         limit=args.limit,
         smart_retry=args.smart_retry,
         force=args.force,
+        batch_index=args.batch_index,
+        total_batches=args.total_batches,
+        weekly_digest=args.weekly_digest,
     )
     if report.sync_status in ("stale", "skipped"):
         return 0

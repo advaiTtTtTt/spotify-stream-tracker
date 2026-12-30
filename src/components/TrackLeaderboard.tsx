@@ -4,11 +4,15 @@ import {
   ArrowUp,
   ArrowUpDown,
   Check,
+  ChevronDown,
+  ChevronUp,
+  Clock,
   ExternalLink,
   Filter,
   RotateCcw,
   Search,
   Share2,
+  Zap,
 } from "lucide-react";
 import { MILESTONE_TIERS, TrackAnalytics } from "../types/catalog";
 import {
@@ -17,6 +21,7 @@ import {
   formatNumber,
   formatSigned,
 } from "../lib/analytics";
+import { LANGUAGE_SHORT_BADGE, resolveTrackLanguage } from "../data/catalogFamilies";
 import { Sparkline } from "./Sparkline";
 
 export type SortKey =
@@ -85,11 +90,41 @@ function renderGainContent(item: TrackAnalytics): React.ReactNode {
       ? "text-rose-400"
       : "text-slate-500";
   return (
-    <span className={colorClass}>
-      {item.belowThreshold && item.gain24h === 0 ? "—" : formatSigned(item.gain24h)}
-    </span>
+    <div className="inline-flex flex-col items-end">
+      <span className={colorClass}>
+        {item.belowThreshold && item.gain24h === 0 ? "—" : formatSigned(item.gain24h)}
+      </span>
+      {item.anomalyKind === "spike" && (
+        <span
+          className="mt-0.5 inline-flex items-center gap-0.5 rounded bg-emerald-500/15 px-1.5 py-0.2 text-[9px] font-bold uppercase text-[#1ED760]"
+          title={`Spike vs 14D median (${item.median14d}/day)`}
+        >
+          <Zap className="h-2.5 w-2.5" />
+          {item.anomalyRatio}x
+        </span>
+      )}
+      {item.anomalyKind === "lag" && (
+        <span
+          className="mt-0.5 inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.2 text-[9px] font-bold uppercase text-amber-300"
+          title={`Possible Spotify lag: +0 today vs 14D median ~${item.median14d}/day`}
+        >
+          <Clock className="h-2.5 w-2.5" />
+          Lag?
+        </span>
+      )}
+      {item.anomalyKind === "catchup" && (
+        <span
+          className="mt-0.5 inline-flex items-center gap-0.5 rounded bg-sky-500/15 px-1.5 py-0.2 text-[9px] font-bold uppercase text-sky-300"
+          title={`Double-day catch-up after yesterday's 0 (14D med ~${item.median14d}/day)`}
+        >
+          Catch-up
+        </span>
+      )}
+    </div>
   );
 }
+
+const DEFAULT_ROW_LIMIT = 10;
 
 export const TrackLeaderboard: React.FC<TrackLeaderboardProps> = ({
   rows,
@@ -110,6 +145,12 @@ export const TrackLeaderboard: React.FC<TrackLeaderboardProps> = ({
   onSelectTrack,
 }) => {
   const [copiedLink, setCopiedLink] = useState(false);
+  const [showAllRows, setShowAllRows] = useState(false);
+
+  const isFilteredByUser =
+    searchQuery.trim() !== "" || activeFilter !== "all" || tierFilter !== "all";
+  const shouldTruncate = !isFilteredByUser && !showAllRows && rows.length > DEFAULT_ROW_LIMIT;
+  const visibleRows = shouldTruncate ? rows.slice(0, DEFAULT_ROW_LIMIT) : rows;
 
   const handleCopyShareLink = async () => {
     try {
@@ -154,7 +195,8 @@ export const TrackLeaderboard: React.FC<TrackLeaderboardProps> = ({
             Top Daily Gainers &amp; Velocity Leaderboard
           </h2>
           <p className="mt-0.5 text-xs text-slate-400 tabular-nums">
-            Showing {rows.length} of {totalCatalogCount} unique tracks • Tap any track for deep-dive charts
+            Showing {visibleRows.length} of {rows.length} tracks
+            {rows.length !== totalCatalogCount ? ` (${totalCatalogCount} total)` : ""} • Tap any track for deep-dive charts
           </p>
         </div>
 
@@ -281,12 +323,12 @@ export const TrackLeaderboard: React.FC<TrackLeaderboardProps> = ({
 
       {/* Mobile Card View (< md screens) */}
       <div className="divide-y divide-white/5 md:hidden">
-        {rows.length === 0 ? (
+        {visibleRows.length === 0 ? (
           <div className="py-12 px-4 text-center text-xs text-slate-500">
             No tracks match your current search or filters.
           </div>
         ) : (
-          rows.map((item, idx) => {
+          visibleRows.map((item, idx) => {
             const { track } = item;
             return (
               <div
@@ -419,15 +461,16 @@ export const TrackLeaderboard: React.FC<TrackLeaderboardProps> = ({
             </tr>
           </thead>
           <tbody className="divide-y divide-white/5 text-sm">
-            {rows.length === 0 ? (
+            {visibleRows.length === 0 ? (
               <tr>
                 <td colSpan={10} className="py-12 text-center text-xs text-slate-500">
                   No tracks match your current search or filters.
                 </td>
               </tr>
             ) : (
-              rows.map((item, idx) => {
+              visibleRows.map((item, idx) => {
                 const { track } = item;
+                const langCode = resolveTrackLanguage(track);
                 return (
                   <tr
                     key={track.spotify_track_id}
@@ -442,6 +485,9 @@ export const TrackLeaderboard: React.FC<TrackLeaderboardProps> = ({
                       <div className="flex items-center gap-2">
                         <span className="font-semibold text-white group-hover:text-[#1ED760] transition">
                           {track.song_name}
+                        </span>
+                        <span className="rounded border border-white/10 bg-white/5 px-1.5 py-0.2 text-[10px] font-semibold uppercase text-slate-400">
+                          {LANGUAGE_SHORT_BADGE[langCode] ?? langCode}
                         </span>
                         {recentUploadIds?.has(track.spotify_track_id) && (
                           <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase text-sky-300 ring-1 ring-sky-400/30">
@@ -527,6 +573,28 @@ export const TrackLeaderboard: React.FC<TrackLeaderboardProps> = ({
           </tbody>
         </table>
       </div>
+
+      {!isFilteredByUser && rows.length > DEFAULT_ROW_LIMIT && (
+        <div className="flex items-center justify-center border-t border-white/10 px-4 py-3">
+          <button
+            type="button"
+            onClick={() => setShowAllRows((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-[#07090E] px-4 py-1.5 text-xs font-semibold text-slate-200 transition hover:border-emerald-500/40 hover:text-[#1ED760]"
+          >
+            {showAllRows ? (
+              <>
+                <ChevronUp className="h-3.5 w-3.5" />
+                <span>Show top {DEFAULT_ROW_LIMIT}</span>
+              </>
+            ) : (
+              <>
+                <ChevronDown className="h-3.5 w-3.5" />
+                <span>Show all {rows.length} tracks</span>
+              </>
+            )}
+          </button>
+        </div>
+      )}
     </section>
   );
 };
